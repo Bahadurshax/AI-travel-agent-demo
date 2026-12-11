@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { PayButton } from './pay-button';
 import type { ConversationMessage, ConversationMode, VoiceConversation } from '@spekoai/client';
 
 type CustomerOption = { id: string; displayName: string; story: string };
@@ -185,9 +186,12 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
               <div className="flex justify-between py-2 font-semibold"><dt>Total</dt><dd className="tabular-nums">{usd(booking.totalUsd)}</dd></div>
               <div className="flex justify-between py-2"><dt>Deposit due now</dt><dd className="tabular-nums">{usd(booking.depositUsd)}</dd></div>
             </dl>
-            <button type="button" disabled className="mt-4 w-full rounded-full bg-terracotta px-5 py-3 font-semibold text-sand opacity-50" title="Stripe Checkout comes in the next step">
-              Pay {usd(booking.depositUsd)} deposit (coming soon)
-            </button>
+            <div className="mt-4">
+              <PayButton bookingRef={booking.ref} label={`Pay ${usd(booking.depositUsd)} deposit`} />
+            </div>
+            <a href={`/booking/${booking.ref}`} target="_blank" rel="noopener" className="mt-2 inline-block text-sm text-terracotta hover:underline">
+              Open booking page
+            </a>
             <p className="mt-2 text-xs text-ink/50">Held until {new Date(booking.holdExpiresAt).toLocaleString()}.</p>
           </article>
         )}

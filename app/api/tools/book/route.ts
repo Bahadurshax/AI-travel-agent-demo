@@ -1,5 +1,6 @@
+import { after } from 'next/server';
 import { readToolCall } from '@/lib/server/tool-request.ts';
-import { saveBooking } from '@/lib/server/bookings.ts';
+import { saveBooking, syncNewBookingToSheet } from '@/lib/server/bookings.ts';
 import { catalog } from '@/lib/wanderlark/catalog.ts';
 import { handleBooking } from '@/lib/wanderlark/tools.ts';
 
@@ -12,7 +13,9 @@ export async function POST(request: Request) {
   const result = handleBooking(call.args, call.sessionId);
   if (!result.ok) return Response.json(result);
 
-  const b = saveBooking(result.booking);
+  const { booking: b, isNew } = saveBooking(result.booking);
+  // The sheet write runs after the response, so Juno is not kept waiting.
+  if (isNew) after(() => syncNewBookingToSheet(b));
   return Response.json({
     ok: true,
     booking_ref: b.ref,

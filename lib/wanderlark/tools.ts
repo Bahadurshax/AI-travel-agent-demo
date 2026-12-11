@@ -67,7 +67,7 @@ export function handleQuote(args: Args) {
 
 export type Booking = {
   ref: string;
-  status: 'held';
+  status: 'held' | 'paid';
   createdAt: string;
   holdExpiresAt: string;
   sessionId: string | null;
@@ -82,6 +82,8 @@ export type Booking = {
   travelerNames: string;
   homeAirport: string;
   notes: string;
+  paidAt?: string;
+  stripeSessionId?: string;
 };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
