@@ -5,8 +5,8 @@ import { BOOKING_REF_PATTERN } from '@/lib/wanderlark/customers.ts';
 // Starts Stripe Checkout (test mode) for a held booking's deposit. The amount comes
 // from the stored booking, never from the browser.
 export async function POST(request: Request) {
-  const body = await request.json().catch(() => ({}));
-  const ref = typeof body.ref === 'string' ? body.ref : '';
+  const body: unknown = await request.json().catch(() => null);
+  const ref = body && typeof body === 'object' && 'ref' in body && typeof body.ref === 'string' ? body.ref : '';
   if (!BOOKING_REF_PATTERN.test(ref)) return Response.json({ error: 'Bad reference' }, { status: 400 });
 
   const b = getBooking(ref);
