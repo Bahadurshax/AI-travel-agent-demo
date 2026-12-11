@@ -1,0 +1,155 @@
+{
+  "agency": {
+    "name": "Wanderlark Travel",
+    "tagline": "Trips that find you.",
+    "city": "Austin, Texas",
+    "agentName": "Juno",
+    "referencePrefix": "WL-",
+    "currency": "USD"
+  },
+  "pricing": {
+    "childAgeMin": 2,
+    "childAgeMax": 11,
+    "childDiscountUsd": 400,
+    "singleRoomUsd": 650,
+    "upgradeUsd": 450,
+    "insuranceUsd": 149,
+    "returningCustomerCreditUsd": 200,
+    "depositPerTravelerUsd": 500,
+    "maxTravelers": 6,
+    "holdHours": 48,
+    "balanceDueDaysBefore": 60
+  },
+  "policies": {
+    "cancellation": [
+      { "daysBeforeMin": 61, "refund": "full refund minus a $150 fee per booking" },
+      { "daysBeforeMin": 30, "refund": "50% refund" },
+      { "daysBeforeMin": 0, "refund": "no refund" }
+    ],
+    "dateChange": "One free change to another departure of the same trip if made more than 45 days before departure. Price differences apply. The team makes the change.",
+    "documents": "Passports must be valid 6 months past the return date. For visas, check the official government website of the destination. Wanderlark does not give visa or legal advice.",
+    "payment": "Never taken by voice. A secure Stripe payment link follows the call.",
+    "accessibility": "Accessibility and medical needs are recorded in the booking notes for the team."
+  },
+  "trips": [
+    {
+      "code": "WL-ICE",
+      "name": "Iceland Northern Lights Escape",
+      "country": "Iceland",
+      "nights": 5,
+      "priceUsd": 2150,
+      "upgrade": "glass-roof aurora cabin for the last 2 nights",
+      "tags": ["winter", "adventure", "couples"],
+      "summary": "Reykjavik, the Golden Circle, the south coast and two nights hunting the aurora from a countryside lodge.",
+      "departures": [
+        { "date": "2027-01-15", "seatsLeft": 9 },
+        { "date": "2027-02-12", "seatsLeft": 4 },
+        { "date": "2027-03-05", "seatsLeft": 11 }
+      ]
+    },
+    {
+      "code": "WL-PAT",
+      "name": "Patagonia Trek, Chile and Argentina",
+      "country": "Chile and Argentina",
+      "nights": 10,
+      "priceUsd": 4290,
+      "upgrade": "private dome at the Torres del Paine eco-camp",
+      "tags": ["hiking", "adventure"],
+      "summary": "Torres del Paine W-trek, the Perito Moreno glacier and El Chalten, with lodges instead of tents.",
+      "departures": [
+        { "date": "2027-01-22", "seatsLeft": 3 },
+        { "date": "2027-02-26", "seatsLeft": 8 },
+        { "date": "2027-11-12", "seatsLeft": 12 }
+      ]
+    },
+    {
+      "code": "WL-BAL",
+      "name": "Bali Wellness Retreat",
+      "country": "Indonesia",
+      "nights": 9,
+      "priceUsd": 2480,
+      "upgrade": "private pool villa in Ubud",
+      "tags": ["wellness", "beach", "solo"],
+      "summary": "Ubud rice terraces, daily yoga, a sunrise volcano hike and four slow days on the beach in Sidemen and Amed.",
+      "departures": [
+        { "date": "2027-02-20", "seatsLeft": 10 },
+        { "date": "2027-05-08", "seatsLeft": 7 },
+        { "date": "2027-08-14", "seatsLeft": 14 }
+      ]
+    },
+    {
+      "code": "WL-MAR",
+      "name": "Marrakech and Sahara Nights",
+      "country": "Morocco",
+      "nights": 6,
+      "priceUsd": 1890,
+      "upgrade": "luxury desert tent with private bathroom",
+      "tags": ["culture", "desert", "budget"],
+      "summary": "Marrakech riads and souks, the Atlas Mountains, and a night under the stars at a Sahara camp in Merzouga.",
+      "departures": [
+        { "date": "2027-03-13", "seatsLeft": 12 },
+        { "date": "2027-04-17", "seatsLeft": 5 },
+        { "date": "2027-10-16", "seatsLeft": 16 }
+      ]
+    },
+    {
+      "code": "WL-KYO",
+      "name": "Kyoto and Tokyo Spring Blossoms",
+      "country": "Japan",
+      "nights": 8,
+      "priceUsd": 3890,
+      "upgrade": "ryokan suite with private onsen in Kyoto",
+      "tags": ["culture", "food", "spring"],
+      "summary": "Cherry blossoms in Kyoto, a night in a traditional ryokan, Nara's deer park and the food halls of Tokyo.",
+      "departures": [
+        { "date": "2027-03-27", "seatsLeft": 5 },
+        { "date": "2027-04-03", "seatsLeft": 2 }
+      ]
+    },
+    {
+      "code": "WL-LIS",
+      "name": "Lisbon and Porto Food Trail",
+      "country": "Portugal",
+      "nights": 6,
+      "priceUsd": 1750,
+      "upgrade": "river-view room in Porto",
+      "tags": ["food", "wine", "first trip abroad"],
+      "summary": "Pasteis de nata in Lisbon, a cooking class, the Douro Valley wineries and port tasting in Porto.",
+      "departures": [
+        { "date": "2027-04-24", "seatsLeft": 13 },
+        { "date": "2027-05-22", "seatsLeft": 9 },
+        { "date": "2027-09-25", "seatsLeft": 15 }
+      ]
+    },
+    {
+      "code": "WL-AMA",
+      "name": "Amalfi Coast Slow Summer",
+      "country": "Italy",
+      "nights": 7,
+      "priceUsd": 2950,
+      "upgrade": "sea-view room in Positano",
+      "tags": ["romance", "beach", "food"],
+      "summary": "Positano, Ravello and Capri by boat, lemon groves, long lunches and a sunset limoncello tasting.",
+      "departures": [
+        { "date": "2027-06-05", "seatsLeft": 6 },
+        { "date": "2027-06-19", "seatsLeft": 0 },
+        { "date": "2027-09-11", "seatsLeft": 10 }
+      ]
+    },
+    {
+      "code": "WL-KEN",
+      "name": "Kenya Safari Classic",
+      "country": "Kenya",
+      "nights": 7,
+      "priceUsd": 5200,
+      "upgrade": "family tent with a view over the Mara River",
+      "tags": ["wildlife", "families"],
+      "summary": "The Masai Mara during the great migration, Lake Nakuru's flamingos and an elephant orphanage visit in Nairobi.",
+      "departures": [
+        { "date": "2027-07-10", "seatsLeft": 4 },
+        { "date": "2027-08-07", "seatsLeft": 8 },
+        { "date": "2027-09-04", "seatsLeft": 10 }
+      ]
+    }
+  ]
+}

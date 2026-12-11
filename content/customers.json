@@ -1,0 +1,56 @@
+{
+  "customers": [
+    {
+      "id": "maya",
+      "displayName": "Maya Chen",
+      "story": "Went to Iceland with us in 2025. Wedding anniversary in June.",
+      "phoneE164": null,
+      "returningCustomer": true,
+      "variables": {
+        "customer_name": "Maya",
+        "customer_context": "Maya Chen, returning customer. Traveled on Iceland Northern Lights Escape in February 2025 with her husband Daniel and loved it. Their wedding anniversary is in June. Lives in Austin, home airport AUS. Eligible for the $200 returning-customer credit.",
+        "opener_reason": "Her anniversary is coming up in June and you have an idea for it.",
+        "first_message": "Hi Maya, it's Juno from Wanderlark Travel. Your anniversary is coming up in June, and I have an idea for it. Have you got two minutes?"
+      }
+    },
+    {
+      "id": "sam",
+      "displayName": "Sam Rivera",
+      "story": "New lead. Looked at the Bali retreat twice and left a quote unfinished.",
+      "phoneE164": null,
+      "returningCustomer": false,
+      "variables": {
+        "customer_name": "Sam",
+        "customer_context": "Sam Rivera, new lead, traveling solo. Viewed the Bali Wellness Retreat page twice this week and started a quote but did not finish it. Not eligible for the returning-customer credit.",
+        "opener_reason": "You saw Sam was looking at the Bali retreat and want to check what is still open.",
+        "first_message": "Hi Sam, it's Juno from Wanderlark Travel. I saw you were looking at our Bali retreat. Want me to check what's still open?"
+      }
+    },
+    {
+      "id": "okafor",
+      "displayName": "The Okafor family",
+      "story": "Two adults and two kids (7 and 10) asking about a summer trip.",
+      "phoneE164": null,
+      "returningCustomer": false,
+      "variables": {
+        "customer_name": "Ada",
+        "customer_context": "Ada Okafor, planning for 2 adults and 2 children aged 7 and 10. Emailed last week asking about a family trip during summer break (July or August). Not eligible for the returning-customer credit.",
+        "opener_reason": "They asked about a family summer trip, and the safari dates are open.",
+        "first_message": "Hi Ada, this is Juno from Wanderlark Travel. You asked about a family summer trip, and our safari dates are open. Is now a good time?"
+      }
+    },
+    {
+      "id": "guest",
+      "displayName": "Guest",
+      "story": "No record. Be yourself.",
+      "phoneE164": null,
+      "returningCustomer": false,
+      "variables": {
+        "customer_name": "",
+        "customer_context": "Unknown visitor with no record. Ask for their name. Not eligible for the returning-customer credit.",
+        "opener_reason": "",
+        "first_message": "Hi, I'm Juno from Wanderlark Travel. Where in the world have you been dreaming about lately?"
+      }
+    }
+  ]
+}
