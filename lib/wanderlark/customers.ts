@@ -32,11 +32,21 @@ export function newBookingRef(random: (n: number) => Uint8Array = (n) => crypto.
   return `${catalog.agency.referencePrefix}${ref}`;
 }
 
+export const AGENCY_TIME_ZONE = 'America/Chicago';
+
+/** YYYY-MM-DD for the given instant in a time zone. */
+export function calendarDate(at: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(at);
+  const get = (t: string) => parts.find((p) => p.type === t)!.value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
 /** Values for the {{placeholders}} in the system prompt, for one conversation. */
 export function sessionVariables(customer: Customer, bookingRef: string, today: Date = new Date()) {
   return {
     ...customer.variables,
-    today: today.toISOString().slice(0, 10),
+    // The agency's calendar day (Austin), as YYYY-MM-DD.
+    today: calendarDate(today, AGENCY_TIME_ZONE),
     booking_ref: bookingRef,
   };
 }

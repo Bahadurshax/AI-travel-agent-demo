@@ -38,9 +38,11 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
   }, [transcript]);
 
-  // Juno places the hold through a server tool; poll for it while the call is live.
+  // Juno places the hold through a server tool; poll for it while the call is live and for a
+  // short while after it ends either way, since the tool can finish after a drop. Stops when the
+  // booking shows up, when the window passes, or when a new call starts (phase leaves these states).
   useEffect(() => {
-    if (!bookingRef || booking || (phase !== 'live' && phase !== 'ended')) return;
+    if (!bookingRef || booking || (phase !== 'live' && phase !== 'ended' && phase !== 'error')) return;
     let stop = false;
     const check = async () => {
       const res = await fetch(`/api/bookings/${bookingRef}`, { cache: 'no-store' }).catch(() => null);
@@ -48,8 +50,9 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
       if (!stop && data?.found) setBooking(data.booking);
     };
     check();
-    const t = phase === 'live' ? setInterval(check, 3000) : undefined;
-    return () => { stop = true; clearInterval(t); };
+    const t = setInterval(check, 3000);
+    const until = phase === 'live' ? undefined : setTimeout(() => clearInterval(t), 30_000);
+    return () => { stop = true; clearInterval(t); clearTimeout(until); };
   }, [bookingRef, booking, phase]);
 
   const start = useCallback(async () => {
@@ -141,7 +144,7 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
               live ? 'bg-ink hover:bg-ink/90' : 'bg-terracotta hover:bg-terracotta/90'
             }`}
           >
-            {live && mode === 'speaking' && <span className="absolute inset-0 animate-ping rounded-full bg-terracotta/30" aria-hidden />}
+            {live && mode === 'speaking' && <span className="absolute inset-0 motion-safe:animate-ping rounded-full bg-terracotta/30" aria-hidden />}
             <span className="relative">{live ? 'End call' : busy ? '…' : 'Talk to Juno'}</span>
           </button>
           <p className="text-sm text-ink/70" role="status" aria-live="polite">{statusText}</p>

@@ -27,7 +27,7 @@ export const toolDefinitions = [
   {
     name: 'create_booking',
     path: '/api/tools/book',
-    description: 'Place a 48-hour hold on a booking after the customer clearly said yes to the read-back. Shows the booking and the deposit payment link on their screen.',
+    description: 'Place a 48-hour hold on a booking after the customer clearly said yes to the read-back. Shows the booking on their screen.',
     parameters: {
       type: 'object',
       required: ['booking_ref', 'trip_code', 'departure_date', 'adults', 'lead_name', 'lead_email'],

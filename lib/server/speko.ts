@@ -1,4 +1,5 @@
 import { Webhook } from 'standardwebhooks';
+import { AGENCY_TIME_ZONE } from '../wanderlark/customers.ts';
 
 const API = process.env.SPEKO_API_URL ?? 'https://api.speko.dev';
 
@@ -30,7 +31,7 @@ export async function createBrowserSession(opts: {
       intent: { language: 'en' },
       variables: opts.variables,
       metadata: opts.metadata,
-      timezone: 'America/Chicago',
+      timezone: AGENCY_TIME_ZONE,
       maxDurationSeconds: 900,
     }),
     cache: 'no-store',
