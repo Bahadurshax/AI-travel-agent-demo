@@ -2,11 +2,14 @@
   "name": "ai-travel-agent",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test test/*.test.ts",
+    "build:agent": "node scripts/build-agent.ts"
   },
   "dependencies": {
     "next": "16.5.1",
@@ -22,5 +25,8 @@
     "eslint-config-next": "16.5.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
+  },
+  "engines": {
+    "node": ">=22.18"
   }
 }
