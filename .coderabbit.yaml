@@ -9,9 +9,9 @@ reviews:
     enabled: true
     drafts: false
   path_instructions:
-    - path: "src/pricing.ts"
-      instructions: "Every customer charge is computed here. Check money arithmetic, validation of traveler counts and seats, and that results match content/catalog.json and the price rules in src/prompt.ts."
-    - path: "src/prompt.ts"
+    - path: "lib/wanderlark/pricing.ts"
+      instructions: "Every customer charge is computed here. Check money arithmetic, validation of traveler counts and seats, and that results match content/catalog.json and the price rules in lib/wanderlark/prompt.ts."
+    - path: "lib/wanderlark/prompt.ts"
       instructions: "This builds the voice agent's system prompt. Flag any rule that contradicts the pricing code or the policies in content/catalog.json, and anything that could make the agent invent prices, discounts or availability."
     - path: "content/knowledge/**"
       instructions: "Knowledge files must not contain prices. Check for facts that contradict content/catalog.json."

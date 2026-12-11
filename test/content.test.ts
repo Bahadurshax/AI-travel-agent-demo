@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { catalog } from '../src/catalog.ts';
-import { buildSystemPrompt, extractionFields, SESSION_VARIABLES } from '../src/prompt.ts';
+import { catalog } from '../lib/wanderlark/catalog.ts';
+import { buildSystemPrompt, extractionFields, SESSION_VARIABLES } from '../lib/wanderlark/prompt.ts';
 
 const kbDir = new URL('../content/knowledge/', import.meta.url);
 const kbFiles = readdirSync(kbDir).filter((f) => f.endsWith('.md'));

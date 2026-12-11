@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import catalogJson from '../../content/catalog.json' with { type: 'json' };
 
 export type Departure = { date: string; seatsLeft: number };
 export type Trip = {
@@ -20,8 +20,7 @@ export type Catalog = {
   trips: Trip[];
 };
 
-const url = new URL('../content/catalog.json', import.meta.url);
-export const catalog: Catalog = JSON.parse(readFileSync(url, 'utf8'));
+export const catalog = catalogJson as Catalog;
 
 export function findTrip(code: string, cat: Catalog = catalog): Trip | undefined {
   return cat.trips.find((t) => t.code === code);

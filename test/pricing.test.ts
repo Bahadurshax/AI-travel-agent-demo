@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { quote, priceLadder } from '../src/pricing.ts';
+import { quote, priceLadder } from '../lib/wanderlark/pricing.ts';
 
 test('demo script: Maya, Amalfi Jun 5, 2 adults, upgrade, returning credit', () => {
   const q = quote({ tripCode: 'WL-AMA', departureDate: '2027-06-05', adults: 2, upgrade: true, returningCustomer: true });

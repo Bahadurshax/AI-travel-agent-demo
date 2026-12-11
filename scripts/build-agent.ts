@@ -1,7 +1,7 @@
 // Generates the Speko agent definition from content/. Writes build/agent.json and build/system-prompt.md.
 // Pushing it to Speko (POST /v1/agents) is a separate step that needs SPEKO_API_KEY.
 import { mkdirSync, writeFileSync, readdirSync } from 'node:fs';
-import { buildSystemPrompt, extractionFields } from '../src/prompt.ts';
+import { buildSystemPrompt, extractionFields } from '../lib/wanderlark/prompt.ts';
 
 const out = new URL('../build/', import.meta.url);
 mkdirSync(out, { recursive: true });
