@@ -27,7 +27,7 @@ export const toolDefinitions = [
   {
     name: 'create_booking',
     path: '/api/tools/book',
-    description: 'Place a 48-hour hold on a booking after the customer clearly said yes to the read-back. Shows the booking on their screen.',
+    description: 'Place a 48-hour hold on a booking after the customer clearly said yes to the read-back. Shows the booking and the deposit payment button on their screen.',
     parameters: {
       type: 'object',
       required: ['booking_ref', 'trip_code', 'departure_date', 'adults', 'lead_name', 'lead_email'],
@@ -67,7 +67,7 @@ export function handleQuote(args: Args) {
 
 export type Booking = {
   ref: string;
-  status: 'held';
+  status: 'held' | 'paid';
   createdAt: string;
   holdExpiresAt: string;
   sessionId: string | null;
@@ -82,6 +82,8 @@ export type Booking = {
   travelerNames: string;
   homeAirport: string;
   notes: string;
+  paidAt?: string;
+  stripeSessionId?: string;
 };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

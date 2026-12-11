@@ -1,5 +1,6 @@
+import { after } from 'next/server';
 import { readToolCall } from '@/lib/server/tool-request.ts';
-import { saveBooking } from '@/lib/server/bookings.ts';
+import { saveBooking, syncNewBookingToSheet } from '@/lib/server/bookings.ts';
 import { issuedBookingRef } from '@/lib/server/sessions.ts';
 import { catalog } from '@/lib/wanderlark/catalog.ts';
 import { handleBooking } from '@/lib/wanderlark/tools.ts';
@@ -20,12 +21,14 @@ export async function POST(request: Request) {
   const saved = saveBooking(result.booking);
   if (!saved.ok) return Response.json(saved);
   const b = saved.booking;
+  // The sheet write runs after the response, so Juno is not kept waiting.
+  if (saved.isNew) after(() => syncNewBookingToSheet(b));
   return Response.json({
     ok: true,
     booking_ref: b.ref,
     total_usd: b.totalUsd,
     deposit_usd: b.depositUsd,
     hold_hours: catalog.pricing.holdHours,
-    payment: 'Online payment is not available yet in this demo. The team emails the deposit link within one business day.',
+    payment: 'A secure deposit payment button is now on the customer screen.',
   });
 }
