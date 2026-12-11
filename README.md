@@ -1,36 +1,31 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Wanderlark Travel: an AI voice travel agent on Speko
 
-## Getting Started
+Juno is the AI trip concierge of Wanderlark Travel, a fictional boutique travel agency. Juno talks with customers by voice, suggests trips, quotes exact prices and books them. It runs on [Speko](https://docs.speko.ai/) hosted voice agents.
 
-First, run the development server:
+Wanderlark Travel, its trips and its customers are made up for this demo. Payments run in Stripe test mode; no real money moves.
+
+## How it works
+
+- **System prompt:** catalog, departures, seats left, price rules and policies, generated from `content/catalog.json` by `lib/wanderlark/prompt.ts`.
+- **Knowledge base:** `content/knowledge/*.md`, uploaded to the Speko agent and searched during calls. These files hold no prices.
+- **Booking record:** Speko extracts structured booking fields after each call (see `extractionFields` in `lib/wanderlark/prompt.ts`).
+- **Price check:** `lib/wanderlark/pricing.ts` recomputes every total from the catalog. It is the source of truth for any charge.
+
+## Develop
+
+Requires Node 22.18 or newer (runs TypeScript directly).
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev          # Next.js web demo on http://localhost:3000
+npm test             # pricing and content tests
+npm run build:agent  # writes build/agent.json and build/system-prompt.md
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Status
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- [x] Catalog, demo customers, knowledge files, price calculator, prompt generator
+- [ ] Speko agent setup and test conversations
+- [ ] Web demo (Next.js)
+- [ ] Bookings Google Sheet and Stripe deposit
+- [ ] Phone calling

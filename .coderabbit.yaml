@@ -1,0 +1,19 @@
+# CodeRabbit review settings. Docs: https://docs.coderabbit.ai/reference/configuration
+language: en-US
+reviews:
+  profile: assertive
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  auto_review:
+    enabled: true
+    drafts: false
+  path_instructions:
+    - path: "src/pricing.ts"
+      instructions: "Every customer charge is computed here. Check money arithmetic, validation of traveler counts and seats, and that results match content/catalog.json and the price rules in src/prompt.ts."
+    - path: "src/prompt.ts"
+      instructions: "This builds the voice agent's system prompt. Flag any rule that contradicts the pricing code or the policies in content/catalog.json, and anything that could make the agent invent prices, discounts or availability."
+    - path: "content/knowledge/**"
+      instructions: "Knowledge files must not contain prices. Check for facts that contradict content/catalog.json."
+    - path: "**/*.ts"
+      instructions: "Never log or hardcode API keys (SPEKO_API_KEY, Stripe, Google). Secrets come only from environment variables."
