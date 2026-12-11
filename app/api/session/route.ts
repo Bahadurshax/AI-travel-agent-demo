@@ -1,11 +1,28 @@
 import { createBrowserSession, SpekoNotConfigured } from '@/lib/server/speko.ts';
 import { findCustomer, newBookingRef, sessionVariables } from '@/lib/wanderlark/customers.ts';
 
+/** An empty body means guest; anything else must be { customerId?: string }. */
+async function readBody(request: Request): Promise<{ customerId?: string } | null> {
+  const raw = await request.text();
+  if (!raw.trim()) return {};
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
+  const { customerId } = body as Record<string, unknown>;
+  if (customerId !== undefined && typeof customerId !== 'string') return null;
+  return { customerId };
+}
+
 // Starts a voice conversation with Juno for the chosen demo customer.
 // The browser gets only the short-lived transport token, never the API key.
 export async function POST(request: Request) {
-  const body = await request.json().catch(() => ({}));
-  const customer = findCustomer(typeof body.customerId === 'string' ? body.customerId : 'guest');
+  const body = await readBody(request);
+  if (!body) return Response.json({ error: 'Body must be a JSON object with an optional string customerId' }, { status: 400 });
+  const customer = findCustomer(body.customerId ?? 'guest');
   if (!customer) return Response.json({ error: 'Unknown customer' }, { status: 400 });
 
   const bookingRef = newBookingRef();
