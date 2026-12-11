@@ -57,10 +57,12 @@ test('hold is open until it expires and closes once paid', () => {
 
 test('markPaid is idempotent and ignores unknown references', () => {
   const b = booking('WL-PAYD22');
-  assert.equal(saveBooking(b).isNew, true);
-  assert.equal(saveBooking(b).isNew, false);
-  const first = markPaid('WL-PAYD22', 'cs_test_1', now);
-  assert.equal(typeof first, 'object');
+  const first = saveBooking(b);
+  assert.ok(first.ok && first.isNew);
+  const again = saveBooking(b);
+  assert.ok(again.ok && !again.isNew);
+  const paid = markPaid('WL-PAYD22', 'cs_test_1', now);
+  assert.equal(typeof paid, 'object');
   assert.equal(markPaid('WL-PAYD22', 'cs_test_2', now), 'already');
   assert.equal(markPaid('WL-ZZZZZZ', 'cs_test_3', now), 'unknown');
 });

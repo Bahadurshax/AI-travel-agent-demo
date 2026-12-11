@@ -1,6 +1,7 @@
 import { after } from 'next/server';
 import { readToolCall } from '@/lib/server/tool-request.ts';
 import { saveBooking, syncNewBookingToSheet } from '@/lib/server/bookings.ts';
+import { issuedBookingRef } from '@/lib/server/sessions.ts';
 import { catalog } from '@/lib/wanderlark/catalog.ts';
 import { handleBooking } from '@/lib/wanderlark/tools.ts';
 
@@ -10,18 +11,24 @@ export async function POST(request: Request) {
   const call = await readToolCall(request);
   if (call instanceof Response) return call;
 
-  const result = handleBooking(call.args, call.sessionId);
+  // Use the reference this server issued for the session; the model's copy is only a fallback
+  // for sessions this server did not start (for example after a restart).
+  const issued = issuedBookingRef(call.sessionId);
+  const args = issued ? { ...call.args, booking_ref: issued } : call.args;
+  const result = handleBooking(args, call.sessionId);
   if (!result.ok) return Response.json(result);
 
-  const { booking: b, isNew } = saveBooking(result.booking);
+  const saved = saveBooking(result.booking);
+  if (!saved.ok) return Response.json(saved);
+  const b = saved.booking;
   // The sheet write runs after the response, so Juno is not kept waiting.
-  if (isNew) after(() => syncNewBookingToSheet(b));
+  if (saved.isNew) after(() => syncNewBookingToSheet(b));
   return Response.json({
     ok: true,
     booking_ref: b.ref,
     total_usd: b.totalUsd,
     deposit_usd: b.depositUsd,
     hold_hours: catalog.pricing.holdHours,
-    payment_link: 'shown on the customer screen',
+    payment: 'A secure deposit payment button is now on the customer screen.',
   });
 }

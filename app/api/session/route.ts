@@ -1,3 +1,5 @@
+import { clientKey, sessionRateLimit } from '@/lib/server/rate-limit.ts';
+import { rememberSession } from '@/lib/server/sessions.ts';
 import { createBrowserSession, SpekoNotConfigured } from '@/lib/server/speko.ts';
 import { findCustomer, newBookingRef, sessionVariables } from '@/lib/wanderlark/customers.ts';
 
@@ -25,12 +27,21 @@ export async function POST(request: Request) {
   const customer = findCustomer(body.customerId ?? 'guest');
   if (!customer) return Response.json({ error: 'Unknown customer' }, { status: 400 });
 
+  const wait = sessionRateLimit(clientKey(request.headers));
+  if (wait !== null) {
+    return Response.json(
+      { error: 'Too many conversations started. Try again in a few minutes.' },
+      { status: 429, headers: { 'Retry-After': String(wait) } },
+    );
+  }
+
   const bookingRef = newBookingRef();
   try {
     const session = await createBrowserSession({
       variables: sessionVariables(customer, bookingRef),
       metadata: { customerId: customer.id, bookingRef },
     });
+    rememberSession(session.sessionId, bookingRef);
     return Response.json({ ...session, bookingRef });
   } catch (err) {
     if (err instanceof SpekoNotConfigured) {
