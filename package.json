@@ -9,12 +9,15 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --test test/*.test.ts",
-    "build:agent": "node scripts/build-agent.ts"
+    "build:agent": "node scripts/build-agent.ts",
+    "setup:speko": "node --env-file=.env.local scripts/setup-speko.ts"
   },
   "dependencies": {
+    "@spekoai/client": "^0.0.17",
     "next": "16.5.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "standardwebhooks": "^1.4.2"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

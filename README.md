@@ -22,10 +22,20 @@ npm test             # pricing and content tests
 npm run build:agent  # writes build/agent.json and build/system-prompt.md
 ```
 
+## Web demo
+
+`npm run dev` serves the voice page at http://localhost:3000. Pick a demo customer and press Talk.
+
+- `POST /api/session` starts a Speko browser session for the Juno agent with that customer's variables and a fresh booking reference. The browser only gets the short-lived transport token.
+- `POST /api/tools/quote` and `POST /api/tools/book` are the `get_quote` and `create_booking` webhook tools. Both reprice from the catalog and check the Standard Webhooks signature when `SPEKO_TOOL_SECRET` is set (required in production).
+- `GET /api/bookings/{ref}` lets the page show the held booking. Bookings live in server memory for now.
+
+To connect Speko: copy `.env.example` to `.env.local`, fill in the key, secret and a public https URL (Speko must reach the tool routes, so run a tunnel to localhost:3000), then run `npm run setup:speko` once. Upload `content/knowledge/*.md` to the agent's knowledge base in the Speko dashboard.
+
 ## Status
 
 - [x] Catalog, demo customers, knowledge files, price calculator, prompt generator
-- [ ] Speko agent setup and test conversations
-- [ ] Web demo (Next.js)
+- [x] Web demo: voice page, session route, quote and booking tools
+- [ ] Speko agent setup and test conversations (needs the API key)
 - [ ] Bookings Google Sheet and Stripe deposit
 - [ ] Phone calling
