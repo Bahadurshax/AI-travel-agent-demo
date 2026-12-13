@@ -77,3 +77,16 @@ test("today is the agency's calendar day in Austin, not UTC", () => {
   assert.equal(calendarDate(new Date('2026-12-12T03:00:00Z'), 'America/Chicago'), '2026-12-11');
   assert.equal(calendarDate(new Date('2026-12-12T18:00:00Z'), 'America/Chicago'), '2026-12-12');
 });
+
+test('tool activity is recorded per call and only for issued references', async () => {
+  const { toolStarted, toolActivity } = await import('../lib/server/tool-activity.ts');
+  const finish = toolStarted('WL-TOOL22', 'get_quote', 1000);
+  assert.deepEqual(toolActivity('WL-TOOL22').map((a) => a.status), ['running']);
+  finish('done', 'Iceland: $4,300 total', 1500);
+  const [a] = toolActivity('WL-TOOL22');
+  assert.equal(a.status, 'done');
+  assert.equal(a.detail, 'Iceland: $4,300 total');
+  assert.equal(a.endedAt, 1500);
+  toolStarted(undefined, 'create_booking')('done', 'x');
+  assert.deepEqual(toolActivity('WL-NONE22'), []);
+});

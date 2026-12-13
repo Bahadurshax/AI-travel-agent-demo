@@ -48,6 +48,8 @@ export class StreamingTurn {
     body: unknown,
     /** Called with the text spoken so far, each time a new sentence starts playing. */
     private readonly onSpoken: (text: string) => void,
+    /** Where the customer's voice goes; the speakers unless something wants to measure it. */
+    private readonly output: AudioNode = ctx.destination,
   ) {
     void this.load(body);
   }
@@ -176,7 +178,7 @@ export class StreamingTurn {
             const buf = s.chunks.shift()!;
             const src = this.ctx.createBufferSource();
             src.buffer = buf;
-            src.connect(this.ctx.destination);
+            src.connect(this.output);
             // A late chunk starts right away instead of in the past.
             this.playhead = Math.max(this.playhead, this.ctx.currentTime + 0.02);
             src.start(this.playhead);
@@ -245,6 +247,8 @@ export class RemoteVoiceMeter {
   lastLoudAt = 0;
   /** When her latest stretch of sound started, after at least 300 ms of quiet (ms since epoch), or 0. */
   lastOnsetAt = 0;
+  /** Juno's loudness at the last sample, roughly 0 to 0.3 (RMS). */
+  level = 0;
 
   constructor(private readonly ctx: AudioContext, private readonly threshold = 0.01) {}
 
@@ -273,16 +277,18 @@ export class RemoteVoiceMeter {
       this.ctx.createMediaStreamSource(stream).connect(analyser);
       this.analysers.push(analyser);
     }
+    let loudest = 0;
     for (const a of this.analysers) {
       a.getFloatTimeDomainData(this.buf);
       let sum = 0;
       for (const v of this.buf) sum += v * v;
-      if (Math.sqrt(sum / this.buf.length) > this.threshold) {
-        const now = Date.now();
-        if (now - this.lastLoudAt > 300) this.lastOnsetAt = now;
-        this.lastLoudAt = now;
-        return;
-      }
+      loudest = Math.max(loudest, Math.sqrt(sum / this.buf.length));
+    }
+    this.level = loudest;
+    if (loudest > this.threshold) {
+      const now = Date.now();
+      if (now - this.lastLoudAt > 300) this.lastOnsetAt = now;
+      this.lastLoudAt = now;
     }
   }
 }
