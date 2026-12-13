@@ -15,8 +15,14 @@ type Booking = {
   totalUsd: number;
   depositUsd: number;
   holdExpiresAt: string;
+  status: 'held' | 'paid';
+  /** Set by the page when the hold's time has passed. */
+  expired?: boolean;
 };
 type Phase = 'idle' | 'connecting' | 'live' | 'ended' | 'error';
+
+/** What the customer's next reply answers: every line so far, final or not. */
+const replyInput = (t: readonly ConversationMessage[]) => t.map((m) => `${m.source}:${m.isFinal ? 1 : 0}:${m.text}`).join('\n');
 
 const usd = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US')}`;
 function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
@@ -59,7 +65,7 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
   const audioCtx = useRef<AudioContext | null>(null);
   // The customer's next reply, prepared while Juno is still speaking; `key` is the transcript
   // length it answers, so a newer Juno line makes it stale.
-  const nextTurn = useRef<{ key: number; turn: StreamingTurn } | null>(null);
+  const nextTurn = useRef<{ key: string; turn: StreamingTurn } | null>(null);
   const aiBusy = useRef(false);
   const aiTurns = useRef(0);
   const aiDone = useRef(false);
@@ -92,21 +98,26 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
   }, [transcript]);
 
   // Juno places the hold through a server tool; poll for it while the call is live and for a
-  // short while after it ends either way, since the tool can finish after a drop. Stops when the
-  // booking shows up, when the window passes, or when a new call starts (phase leaves these states).
+  // short while after it ends either way, since the tool can finish after a drop. Once the hold
+  // shows up, keep refreshing it until it is paid or expires, so the card shows its real state.
+  const bookingFound = booking !== null;
+  const bookingSettled = booking !== null && (booking.status === 'paid' || booking.expired === true);
   useEffect(() => {
-    if (!bookingRef || booking || (phase !== 'live' && phase !== 'ended' && phase !== 'error')) return;
+    if (!bookingRef || bookingSettled) return;
+    if (!bookingFound && phase !== 'live' && phase !== 'ended' && phase !== 'error') return;
     let stop = false;
     const check = async () => {
       const res = await fetch(`/api/bookings/${bookingRef}`, { cache: 'no-store' }).catch(() => null);
       const data = await res?.json().catch(() => null);
-      if (!stop && data?.found) setBooking(data.booking);
+      if (stop || !data?.found) return;
+      const b = data.booking as Booking;
+      setBooking({ ...b, expired: b.status !== 'paid' && Date.parse(b.holdExpiresAt) <= Date.now() });
     };
     check();
     const t = setInterval(check, 3000);
-    const until = phase === 'live' ? undefined : setTimeout(() => clearInterval(t), 30_000);
+    const until = bookingFound || phase === 'live' ? undefined : setTimeout(() => clearInterval(t), 30_000);
     return () => { stop = true; clearInterval(t); clearTimeout(until); };
-  }, [bookingRef, booking, phase]);
+  }, [bookingRef, bookingFound, bookingSettled, phase]);
 
   const start = useCallback(async () => {
     const id = ++attempt.current;
@@ -115,6 +126,7 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
     setError(null);
     setTranscript([]);
     setBooking(null);
+    setBookingRef(null);
     setMuted(false);
     setPhase('connecting');
     nextTurn.current?.turn.cancel();
@@ -154,6 +166,10 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
           if (!current()) return;
           conv.current = null;
           meter?.stop();
+          // Like end(): no more customer audio once the call is gone.
+          aiDone.current = true;
+          nextTurn.current?.turn.cancel();
+          nextTurn.current = null;
           setPhase(d.reason === 'error' ? 'error' : 'ended');
           if (d.reason === 'error') setError(d.message ?? 'The call dropped.');
         },
@@ -228,7 +244,8 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
       }
       return;
     }
-    if (pending?.key === transcript.length || !audioCtx.current) return;
+    const key = replyInput(transcript);
+    if (pending?.key === key || !audioCtx.current) return;
     pending?.turn.cancel();
     if (aiTurns.current >= MAX_AI_TURNS) return;
     const lines = transcript
@@ -242,7 +259,7 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
         return [...rest, { source: 'user', text: spoken, isFinal: true, segmentId }];
       }),
     );
-    nextTurn.current = { key: transcript.length, turn };
+    nextTurn.current = { key, turn };
     // aiState: re-check when the customer finishes, in case Juno's reply already arrived meanwhile.
   }, [talkMode, phase, transcript, customerId, aiState]);
 
@@ -289,7 +306,7 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
         return;
       }
       const pending = nextTurn.current;
-      if (!pending || pending.key !== transcriptRef.current.length) return;
+      if (!pending || pending.key !== replyInput(transcriptRef.current)) return;
       aiBusy.current = true;
       setAiState('thinking');
       try {
@@ -306,8 +323,12 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
           await new Promise((r) => setTimeout(r, 100));
           if (!sameCall() || nextTurn.current !== pending) return;
         }
-        // Juno said something new while the reply was prepared: it answers an older line.
-        if (pending.key !== transcriptRef.current.length) return;
+        // The transcript changed while the reply was prepared: it answers an older state. Drop
+        // it; a fresh one is prepared once this turn is released.
+        if (pending.key !== replyInput(transcriptRef.current)) {
+          pending.turn.cancel();
+          return;
+        }
         aiTurns.current += 1;
         setAiState('speaking');
         let sent: Promise<void> | undefined;
@@ -437,7 +458,9 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
 
         {booking && (
           <article className="rounded-3xl bg-white p-6 ring-2 ring-terracotta" aria-live="polite">
-            <p className="text-sm font-medium uppercase tracking-[0.14em] text-terracotta">Booking held</p>
+            <p className="text-sm font-medium uppercase tracking-[0.14em] text-terracotta">
+              {booking.status === 'paid' ? 'Deposit paid' : booking.expired ? 'Hold expired' : 'Booking held'}
+            </p>
             <h3 className="mt-1 font-display text-2xl text-ink">{booking.tripName}</h3>
             <p className="text-ink/70">Departs {longDate(booking.departureDate)} · Reference <span className="font-mono font-semibold text-ink">{booking.ref}</span></p>
             <dl className="mt-4 divide-y divide-ink/10 text-sm">
@@ -447,13 +470,17 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
               <div className="flex justify-between py-2 font-semibold"><dt>Total</dt><dd className="tabular-nums">{usd(booking.totalUsd)}</dd></div>
               <div className="flex justify-between py-2"><dt>Deposit due now</dt><dd className="tabular-nums">{usd(booking.depositUsd)}</dd></div>
             </dl>
-            <div className="mt-4">
-              <PayButton bookingRef={booking.ref} label={`Pay ${usd(booking.depositUsd)} deposit`} />
-            </div>
+            {booking.status === 'held' && !booking.expired && (
+              <div className="mt-4">
+                <PayButton bookingRef={booking.ref} label={`Pay ${usd(booking.depositUsd)} deposit`} />
+              </div>
+            )}
             <a href={`/booking/${booking.ref}`} target="_blank" rel="noopener" className="mt-2 inline-block text-sm text-terracotta hover:underline">
               Open booking page
             </a>
-            <p className="mt-2 text-xs text-ink/50">Held until {new Date(booking.holdExpiresAt).toLocaleString()}.</p>
+            {booking.status === 'held' && !booking.expired && (
+              <p className="mt-2 text-xs text-ink/50">Held until {new Date(booking.holdExpiresAt).toLocaleString()}.</p>
+            )}
           </article>
         )}
       </div>

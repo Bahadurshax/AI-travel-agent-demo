@@ -25,14 +25,37 @@ export function seatsAvailable(tripCode: string, date: string, now: number = Dat
   return Math.max(0, dep.seatsLeft - taken);
 }
 
-async function toSheet(write: () => Promise<void>, what: string) {
-  if (!sheetsConfigured()) return;
-  try {
-    await write();
-  } catch (err) {
-    // A sheet outage must not lose the hold Juno just told the customer about.
-    console.error(`Bookings sheet: ${what} failed: ${err instanceof Error ? err.message : 'unknown error'}`);
+// Sheet writes for one booking run one at a time, in order, so a paid update never races the
+// row it updates. A failed write is retried a few times; the hold and payment in memory stay
+// as they are whatever the sheet does.
+const sheetQueues = new Map<string, Promise<void>>();
+const SHEET_RETRY_MS = [5_000, 30_000, 120_000];
+
+async function writeWithRetry(write: () => Promise<void>, what: string, delays: number[]) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await write();
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'unknown error';
+      if (attempt >= delays.length) {
+        console.error(`Bookings sheet: ${what} failed for good: ${msg}`);
+        return;
+      }
+      console.error(`Bookings sheet: ${what} failed, retrying: ${msg}`);
+      await new Promise((r) => setTimeout(r, delays[attempt]));
+    }
   }
+}
+
+function toSheet(ref: string, write: () => Promise<void>, what: string, delays: number[] = SHEET_RETRY_MS): Promise<void> {
+  if (!sheetsConfigured()) return Promise.resolve();
+  const next = (sheetQueues.get(ref) ?? Promise.resolve()).then(() => writeWithRetry(write, what, delays));
+  sheetQueues.set(ref, next);
+  void next.finally(() => {
+    if (sheetQueues.get(ref) === next) sheetQueues.delete(ref);
+  });
+  return next;
 }
 
 /**
@@ -55,7 +78,7 @@ export function saveBooking(b: Booking, now: number = Date.now()):
 
 /** Copies a new hold to the sheet. Run it after the response: tool calls must answer within 4 s. */
 export async function syncNewBookingToSheet(b: Booking) {
-  await toSheet(() => appendBookingRow(b), 'append');
+  await toSheet(b.ref, () => appendBookingRow(b), 'append');
 }
 
 export function getBooking(ref: string): Booking | undefined {
@@ -79,5 +102,5 @@ export function markPaid(ref: string, stripeSessionId: string, paidAt: Date = ne
 }
 
 export async function syncPaidBookingToSheet(b: Booking) {
-  await toSheet(() => markBookingPaidRow(b), 'mark paid');
+  await toSheet(b.ref, () => markBookingPaidRow(b), 'mark paid');
 }

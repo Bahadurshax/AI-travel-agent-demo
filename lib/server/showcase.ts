@@ -9,6 +9,8 @@ import { SpekoNotConfigured } from './speko.ts';
 
 const API = process.env.SPEKO_API_URL ?? 'https://api.speko.dev';
 const MAX_SENTENCES = 5;
+/** Longest unfinished server-sent event kept while waiting for its end. */
+const MAX_SSE_PENDING = 64 * 1024;
 
 function key(): string {
   const k = process.env.SPEKO_API_KEY;
@@ -70,17 +72,22 @@ async function* replyDeltas(customerId: string, lines: ShowcaseLine[], signal: A
   const reader = res.body.getReader();
   const framer = new SseFramer();
   let sawDelta = false;
-  for (;;) {
-    const { done, value } = await reader.read();
-    for (const ev of done ? framer.flush() : framer.push(value)) {
-      if (ev.event === 'delta' && typeof ev.data.text === 'string') {
-        sawDelta = true;
-        yield ev.data.text;
-      } else if (ev.event === 'done' && !sawDelta && typeof ev.data.text === 'string') {
-        yield ev.data.text;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      for (const ev of done ? framer.flush() : framer.push(value)) {
+        if (ev.event === 'delta' && typeof ev.data.text === 'string') {
+          sawDelta = true;
+          yield ev.data.text;
+        } else if (ev.event === 'done' && !sawDelta && typeof ev.data.text === 'string') {
+          yield ev.data.text;
+        }
       }
+      if (done) break;
     }
-    if (done) break;
+  } finally {
+    // Stops the upstream request if the turn ended early (an error or the browser left).
+    reader.cancel().catch(() => {});
   }
 }
 
@@ -100,9 +107,9 @@ export class SseFramer {
     if (this.pendingCr) text = text.slice(0, -1);
     this.buf += text.replace(/\r\n?/g, '\n');
     const cut = this.buf.lastIndexOf('\n\n');
-    if (cut < 0) return [];
-    const events = parseSse(this.buf.slice(0, cut));
-    this.buf = this.buf.slice(cut + 2);
+    const events = cut < 0 ? [] : parseSse(this.buf.slice(0, cut));
+    if (cut >= 0) this.buf = this.buf.slice(cut + 2);
+    if (this.buf.length > MAX_SSE_PENDING) throw new Error('Speko complete sent an event that was too long');
     return events;
   }
 
@@ -125,7 +132,7 @@ export class SentenceSplitter {
     this.buf += delta;
     const out: string[] = [];
     // An end mark only counts when whitespace follows, so "$5,000.50" stays whole.
-    const re = /[.!?]+["')\]]*\s+/g;
+    const re = /[.!?]["')\]]*\s+/g;
     let used = 0;
     while (re.exec(this.buf)) {
       out.push(this.buf.slice(used, re.lastIndex));

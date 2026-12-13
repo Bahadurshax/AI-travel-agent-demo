@@ -50,8 +50,9 @@ test("Speko's streamed completion is read from the done event, or from the delta
 test('sentences split on end marks followed by a space, keeping prices whole', () => {
   const s = new SentenceSplitter();
   assert.deepEqual(s.push('That comes to $5,000.50 per adult. Does'), ['That comes to $5,000.50 per adult. ']);
-  assert.deepEqual(s.push(' that work?'), []);
-  assert.equal(s.flush(), 'Does that work?');
+  assert.deepEqual(s.push(' it?! Wait... ok'), ['Does it?! ', 'Wait... ']);
+  assert.deepEqual(s.push(' then?'), []);
+  assert.equal(s.flush(), 'ok then?');
 });
 
 /** A response body that hands out the given pieces one read at a time. */
@@ -89,8 +90,13 @@ test('a customer turn streams as NDJSON, with SSE events split across reads', as
     const lines = (await new Response(stream).text()).trim().split('\n').map((l) => JSON.parse(l));
     const texts = lines.filter((e) => e.t === 'text').map((e) => e.text);
     assert.deepEqual(texts, ['Sounds lovely! ', 'I paid $5,000.50 last time. ', 'Bye!'].map((t) => t.trim()));
-    // PCM is forwarded in whole 16-bit samples.
-    for (const e of lines.filter((x) => x.t === 'audio')) assert.equal(Buffer.from(e.b64, 'base64').length % 2, 0);
+    // PCM is forwarded in whole 16-bit samples, and each sentence's audio arrives intact.
+    const audio = lines.filter((x) => x.t === 'audio');
+    for (const e of audio) assert.equal(Buffer.from(e.b64, 'base64').length % 2, 0);
+    for (const i of [0, 1, 2]) {
+      const bytes = Buffer.concat(audio.filter((e) => e.i === i).map((e) => Buffer.from(e.b64, 'base64')));
+      assert.deepEqual([...bytes], [1, 2, 3, 4]);
+    }
     assert.equal(lines.filter((e) => e.t === 'audioEnd').length, 3);
     const done = lines.at(-1);
     assert.equal(done.t, 'done');

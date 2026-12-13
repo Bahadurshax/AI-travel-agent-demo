@@ -41,7 +41,7 @@ export async function POST(request: Request) {
       variables: sessionVariables(customer, bookingRef),
       metadata: { customerId: customer.id, bookingRef },
     });
-    rememberSession(session.sessionId, bookingRef);
+    rememberSession(session.sessionId, bookingRef, customer.id);
     return Response.json({ ...session, bookingRef });
   } catch (err) {
     if (err instanceof SpekoNotConfigured) {
