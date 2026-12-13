@@ -118,9 +118,11 @@ export function VoiceOrb({
       const speed = s === 'thinking' ? 0.6 : s === 'tool' ? 2.2 : 1 + audio * 2;
       if (!still) t += dt * speed;
 
+      // Reduced motion: the shape stays put; only its colour follows the state.
+      if (still) lean = { x: 0, y: 0 };
       const cx = cx0 + lean.x;
       const cy = cy0 + lean.y;
-      const scale = (p.pressed ? 0.96 : 1) * (1 + energy * 0.25);
+      const scale = still ? 1 : (p.pressed ? 0.96 : 1) * (1 + energy * 0.25);
       const [r, g, b] = color.map(Math.round);
 
       ctx.clearRect(0, 0, w, h);

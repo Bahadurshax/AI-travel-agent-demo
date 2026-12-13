@@ -114,11 +114,16 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
 
   // Juno's tools run on this server; poll what they are doing so the page can show it.
   useEffect(() => {
-    if (!bookingRef || (phase !== 'live' && phase !== 'ended')) return;
+    if (!bookingRef || (phase !== 'live' && phase !== 'ended' && phase !== 'error')) return;
     let stop = false;
+    // One request at a time, so an older answer never replaces a newer one.
+    let inFlight = false;
     const check = async () => {
+      if (inFlight) return;
+      inFlight = true;
       const res = await fetch(`/api/calls/${bookingRef}/tools`, { cache: 'no-store' }).catch(() => null);
       const data = await res?.json().catch(() => null);
+      inFlight = false;
       if (stop || !Array.isArray(data?.activity)) return;
       const anchors = toolAnchors.current;
       for (const a of data.activity as ToolActivity[]) {
@@ -126,8 +131,14 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
         anchors.set(a.id, transcriptRef.current.length);
         setFlashTool(a.id);
       }
-      const next = (data.activity as ToolActivity[]).map((a) => ({ ...a, at: anchors.get(a.id) ?? 0 }));
-      setTools((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      const fresh = (data.activity as ToolActivity[]).map((a) => ({ ...a, at: anchors.get(a.id) ?? 0 }));
+      // Merge by id: update what came back, keep older calls the server no longer lists.
+      setTools((prev) => {
+        const byId = new Map(prev.map((t) => [t.id, t]));
+        for (const a of fresh) byId.set(a.id, a);
+        const next = [...byId.values()].sort((x, y) => x.id - y.id);
+        return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+      });
     };
     check();
     const t = setInterval(check, TOOL_POLL_MS);

@@ -55,7 +55,8 @@ export function PayButton({ bookingRef, label, newTab = true }: { bookingRef: st
         </p>
       )}
       <p className="text-xs text-muted-foreground">
-        Test card <span className="font-mono">4242 4242 4242 4242</span>, any future date and CVC.
+        Stripe test mode: no real payment is taken. Use test card <span className="font-mono">4242 4242 4242 4242</span>, any future
+        date and CVC.
       </p>
     </div>
   );

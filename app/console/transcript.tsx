@@ -80,9 +80,16 @@ export function Transcript({
   const [seenCount, setSeenCount] = useState(0);
   const unseen = !pinned && messages.length > seenCount;
 
+  // True while the page itself is scrolling to the bottom, so those scroll events don't
+  // count as the reader leaving it.
+  const autoScrolling = useRef(false);
+
   const toBottom = useCallback(() => {
     const el = scroller.current;
     if (!el) return;
+    // Already there: no scroll event will follow, so don't wait for one.
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 1) return;
+    autoScrolling.current = true;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'auto' : 'smooth' });
   }, []);
@@ -96,6 +103,10 @@ export function Transcript({
     const el = scroller.current;
     if (!el) return;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    if (autoScrolling.current) {
+      if (atBottom) autoScrolling.current = false;
+      return;
+    }
     if (atBottom !== pinned) {
       setPinned(atBottom);
       setSeenCount(messages.length);
@@ -109,6 +120,11 @@ export function Transcript({
       <div
         ref={scroller}
         onScroll={onScroll}
+        // Any reader input takes over from the page's own scrolling.
+        onWheel={() => (autoScrolling.current = false)}
+        onTouchStart={() => (autoScrolling.current = false)}
+        onKeyDown={() => (autoScrolling.current = false)}
+        onPointerDown={() => (autoScrolling.current = false)}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 [scrollbar-width:thin] sm:px-6"
         role="log"
         aria-live="polite"

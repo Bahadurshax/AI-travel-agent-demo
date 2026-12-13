@@ -17,27 +17,33 @@ export async function POST(request: Request) {
   const issued = issuedBookingRef(call.sessionId);
   const args = { ...withServerCredit(call), ...(issued ? { booking_ref: issued } : {}) };
   const finish = toolStarted(issued, 'create_booking');
-  const result = handleBooking(args, call.sessionId);
-  if (!result.ok) {
-    finish('failed', result.error);
-    return Response.json(result);
-  }
+  try {
+    const result = handleBooking(args, call.sessionId);
+    if (!result.ok) {
+      finish('failed', result.error);
+      return Response.json(result);
+    }
 
-  const saved = saveBooking(result.booking);
-  if (!saved.ok) {
-    finish('failed', saved.error);
-    return Response.json(saved);
+    const saved = saveBooking(result.booking);
+    if (!saved.ok) {
+      finish('failed', saved.error);
+      return Response.json(saved);
+    }
+    const b = saved.booking;
+    finish('done', `${b.tripName}, ${b.ref}`);
+    // The sheet write runs after the response, so Juno is not kept waiting.
+    if (saved.isNew) after(() => syncNewBookingToSheet(b));
+    return Response.json({
+      ok: true,
+      booking_ref: b.ref,
+      total_usd: b.totalUsd,
+      deposit_usd: b.depositUsd,
+      hold_hours: catalog.pricing.holdHours,
+      payment: 'A secure deposit payment button is now on the customer screen.',
+    });
+  } catch (err) {
+    // Don't leave the page showing a tool that never ends.
+    finish('failed', 'Something went wrong');
+    throw err;
   }
-  const b = saved.booking;
-  finish('done', `${b.tripName}, ${b.ref}`);
-  // The sheet write runs after the response, so Juno is not kept waiting.
-  if (saved.isNew) after(() => syncNewBookingToSheet(b));
-  return Response.json({
-    ok: true,
-    booking_ref: b.ref,
-    total_usd: b.totalUsd,
-    deposit_usd: b.depositUsd,
-    hold_hours: catalog.pricing.holdHours,
-    payment: 'A secure deposit payment button is now on the customer screen.',
-  });
 }
