@@ -1,5 +1,6 @@
 import { catalog } from '@/lib/wanderlark/catalog.ts';
 import { customers } from '@/lib/wanderlark/customers.ts';
+import { personaFor } from '@/lib/wanderlark/showcase.ts';
 import { VoiceConsole } from './voice-console';
 
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -7,7 +8,7 @@ const shortDate = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 export default function Home() {
-  const options = customers.map(({ id, displayName, story }) => ({ id, displayName, story }));
+  const options = customers.map(({ id, displayName, story }) => ({ id, displayName, story, speakerName: personaFor(id).speakerName }));
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-14 px-5 py-10 sm:px-8 sm:py-14">

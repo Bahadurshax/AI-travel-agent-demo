@@ -42,3 +42,12 @@ export function sessionRateLimit(client: string, now: number = Date.now()): numb
   if (waitTotal !== null) return Math.ceil(waitTotal / 1000);
   return null;
 }
+
+/**
+ * Caps AI-customer turns in showcase mode, per client: SHOWCASE_TURN_LIMIT per 10 minutes
+ * (default 150: replies are prepared while Juno talks and redone if she adds more). Returns the seconds to wait, or null.
+ */
+export function showcaseTurnLimit(client: string, now: number = Date.now()): number | null {
+  const wait = take(`showcase:client:${client}`, num(process.env.SHOWCASE_TURN_LIMIT, 150), 10 * 60_000, now);
+  return wait === null ? null : Math.ceil(wait / 1000);
+}
