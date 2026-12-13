@@ -6,6 +6,7 @@ import { calendarDate } from '../lib/wanderlark/customers.ts';
 import { saveBooking, seatsAvailable } from '../lib/server/bookings.ts';
 import { sessionRateLimit } from '../lib/server/rate-limit.ts';
 import { issuedBookingRef, rememberSession } from '../lib/server/sessions.ts';
+import { withServerCredit } from '../lib/server/tool-request.ts';
 
 // A departure with few seats, so holds run out quickly.
 const trip = catalog.trips.find((t) => t.departures.some((d) => d.seatsLeft >= 2 && d.seatsLeft <= 6))!;
@@ -56,10 +57,19 @@ test('session rate limits: per client, then overall, both configurable', () => {
 });
 
 test('the booking tool can look up the reference issued for a session', () => {
-  rememberSession('sess_abc', 'WL-K7M2QX');
+  rememberSession('sess_abc', 'WL-K7M2QX', 'maya');
   assert.equal(issuedBookingRef('sess_abc'), 'WL-K7M2QX');
   assert.equal(issuedBookingRef('sess_other'), undefined);
   assert.equal(issuedBookingRef(null), undefined);
+});
+
+test('the returning-customer credit comes from the session, not the model', () => {
+  rememberSession('sess_maya', 'WL-K7M2QA', 'maya');
+  rememberSession('sess_sam', 'WL-K7M2QB', 'sam');
+  const call = (sessionId: string | null, flag: unknown) => ({ tool: 'get_quote', args: { returning_customer: flag }, sessionId });
+  assert.equal(withServerCredit(call('sess_maya', false)).returning_customer, true);
+  assert.equal(withServerCredit(call('sess_sam', true)).returning_customer, false);
+  assert.equal(withServerCredit(call(null, true)).returning_customer, false);
 });
 
 test("today is the agency's calendar day in Austin, not UTC", () => {

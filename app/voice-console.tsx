@@ -13,6 +13,9 @@ import { Transcript } from './console/transcript';
 import { BookingCard, type Booking } from './console/booking-card';
 import type { ToolActivity } from '@/lib/server/tool-activity';
 
+/** What the customer's next reply answers: every line so far, final or not. */
+const replyInput = (t: readonly ConversationMessage[]) => t.map((m) => `${m.source}:${m.isFinal ? 1 : 0}:${m.text}`).join('\n');
+
 function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error(message)), ms);
@@ -60,7 +63,7 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
   const [flashTool, setFlashTool] = useState<number | null>(null);
   // The customer's next reply, prepared while Juno is still speaking; `key` is the transcript
   // length it answers, so a newer Juno line makes it stale.
-  const nextTurn = useRef<{ key: number; turn: StreamingTurn } | null>(null);
+  const nextTurn = useRef<{ key: string; turn: StreamingTurn } | null>(null);
   const aiBusy = useRef(false);
   const aiTurns = useRef(0);
   const aiDone = useRef(false);
@@ -88,21 +91,26 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
   );
 
   // Juno places the hold through a server tool; poll for it while the call is live and for a
-  // short while after it ends either way, since the tool can finish after a drop. Stops when the
-  // booking shows up, when the window passes, or when a new call starts (phase leaves these states).
+  // short while after it ends either way, since the tool can finish after a drop. Once the hold
+  // shows up, keep refreshing it until it is paid or expires, so the card shows its real state.
+  const bookingFound = booking !== null;
+  const bookingSettled = booking !== null && (booking.status === 'paid' || booking.expired === true);
   useEffect(() => {
-    if (!bookingRef || booking || (phase !== 'live' && phase !== 'ended' && phase !== 'error')) return;
+    if (!bookingRef || bookingSettled) return;
+    if (!bookingFound && phase !== 'live' && phase !== 'ended' && phase !== 'error') return;
     let stop = false;
     const check = async () => {
       const res = await fetch(`/api/bookings/${bookingRef}`, { cache: 'no-store' }).catch(() => null);
       const data = await res?.json().catch(() => null);
-      if (!stop && data?.found) setBooking(data.booking);
+      if (stop || !data?.found) return;
+      const b = data.booking as Booking;
+      setBooking({ ...b, expired: b.status !== 'paid' && Date.parse(b.holdExpiresAt) <= Date.now() });
     };
     check();
     const t = setInterval(check, 3000);
-    const until = phase === 'live' ? undefined : setTimeout(() => clearInterval(t), 30_000);
+    const until = bookingFound || phase === 'live' ? undefined : setTimeout(() => clearInterval(t), 30_000);
     return () => { stop = true; clearInterval(t); clearTimeout(until); };
-  }, [bookingRef, booking, phase]);
+  }, [bookingRef, bookingFound, bookingSettled, phase]);
 
   // Juno's tools run on this server; poll what they are doing so the page can show it.
   useEffect(() => {
@@ -142,6 +150,7 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
     setError(null);
     setTranscript([]);
     setBooking(null);
+    setBookingRef(null);
     setLiveSince(null);
     setTools([]);
     setFlashTool(null);
@@ -192,6 +201,10 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
           if (!current()) return;
           conv.current = null;
           meter.stop();
+          // Like end(): no more customer audio once the call is gone.
+          aiDone.current = true;
+          nextTurn.current?.turn.cancel();
+          nextTurn.current = null;
           setPhase(d.reason === 'error' ? 'error' : 'ended');
           if (d.reason === 'error') setError(d.message ?? 'The call dropped.');
         },
@@ -258,7 +271,8 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
       }
       return;
     }
-    if (pending?.key === transcript.length || !audioCtx.current) return;
+    const key = replyInput(transcript);
+    if (pending?.key === key || !audioCtx.current) return;
     pending?.turn.cancel();
     if (aiTurns.current >= MAX_AI_TURNS) return;
     const lines = transcript
@@ -276,7 +290,7 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
         }),
       customerBus.current?.input,
     );
-    nextTurn.current = { key: transcript.length, turn };
+    nextTurn.current = { key, turn };
     // aiState: re-check when the customer finishes, in case Juno's reply already arrived meanwhile.
   }, [phase, transcript, customerId, aiState]);
 
@@ -323,7 +337,7 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
         return;
       }
       const pending = nextTurn.current;
-      if (!pending || pending.key !== transcriptRef.current.length) return;
+      if (!pending || pending.key !== replyInput(transcriptRef.current)) return;
       aiBusy.current = true;
       setAiState('thinking');
       try {
@@ -340,8 +354,12 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
           await new Promise((r) => setTimeout(r, 100));
           if (!sameCall() || nextTurn.current !== pending) return;
         }
-        // Juno said something new while the reply was prepared: it answers an older line.
-        if (pending.key !== transcriptRef.current.length) return;
+        // The transcript changed while the reply was prepared: it answers an older state. Drop
+        // it; a fresh one is prepared once this turn is released.
+        if (pending.key !== replyInput(transcriptRef.current)) {
+          pending.turn.cancel();
+          return;
+        }
         aiTurns.current += 1;
         setAiState('speaking');
         let sent: Promise<void> | undefined;

@@ -16,6 +16,9 @@ export type Booking = {
   totalUsd: number;
   depositUsd: number;
   holdExpiresAt: string;
+  status: 'held' | 'paid';
+  /** Set by the page when the hold's time has passed. */
+  expired?: boolean;
 };
 
 export const usd = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US')}`;
@@ -45,6 +48,8 @@ function useHoldLeft(until: string) {
 /** The held booking. Appears the moment Juno's booking tool finishes. */
 export function BookingCard({ booking }: { booking: Booking }) {
   const holdLeft = useHoldLeft(booking.holdExpiresAt);
+  const paid = booking.status === 'paid';
+  const open = !paid && !booking.expired;
   return (
     <Card aria-labelledby="booking-title" className="gap-0 py-0 [--card-spacing:--spacing(5)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2">
       <CardHeader className="py-5">
@@ -55,8 +60,12 @@ export function BookingCard({ booking }: { booking: Booking }) {
           <CalendarDays className="size-3.5" aria-hidden /> Departs {longDate(booking.departureDate)}
         </p>
         <CardAction className="flex items-center gap-1.5">
-          <Badge variant="outline" className="border-live/30 bg-live/10 text-live">
-            <CircleCheck aria-hidden /> Held
+          <Badge
+            variant="outline"
+            className={open || paid ? 'border-live/30 bg-live/10 text-live' : 'border-destructive/30 text-destructive'}
+          >
+            {open || paid ? <CircleCheck aria-hidden /> : null}
+            {paid ? 'Deposit paid' : open ? 'Held' : 'Hold expired'}
           </Badge>
           <Badge variant="outline" className="font-mono text-xs">
             <span className="sr-only">Reference </span>
@@ -78,17 +87,23 @@ export function BookingCard({ booking }: { booking: Booking }) {
             <dd className="font-mono tabular-nums">{usd(booking.totalUsd)}</dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-muted-foreground">Deposit due now</dt>
+            <dt className="text-muted-foreground">{paid ? 'Deposit paid' : 'Deposit due now'}</dt>
             <dd className="font-mono font-semibold tabular-nums">{usd(booking.depositUsd)}</dd>
           </div>
         </dl>
-        <div className="mt-5">
-          <PayButton bookingRef={booking.ref} label={`Pay ${usd(booking.depositUsd)} deposit`} />
-        </div>
+        {open && (
+          <div className="mt-5">
+            <PayButton bookingRef={booking.ref} label={`Pay ${usd(booking.depositUsd)} deposit`} />
+          </div>
+        )}
       </CardContent>
       <CardFooter className="justify-between gap-2 py-3 text-xs">
         <span className="flex items-center gap-1.5 text-muted-foreground">
-          <Clock className="size-3.5" aria-hidden /> {holdLeft}
+          {open && (
+            <>
+              <Clock className="size-3.5" aria-hidden /> {holdLeft}
+            </>
+          )}
         </span>
         <Button asChild variant="link" size="sm" className="h-auto px-0">
           <a href={`/booking/${booking.ref}`} target="_blank" rel="noopener">

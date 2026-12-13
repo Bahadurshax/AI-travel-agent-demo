@@ -15,6 +15,12 @@ export function PayButton({ bookingRef, label, newTab = true }: { bookingRef: st
     // Open the tab now, while the click still counts, so popup blockers allow it.
     // A new tab keeps a live call with Juno going.
     const tab = newTab ? window.open('', '_blank') : null;
+    if (newTab && !tab) {
+      // Leaving this page would end the call, so don't fall back to the same tab.
+      setError('The browser blocked the payment tab. Allow pop-ups for this site, then press Pay again.');
+      setBusy(false);
+      return;
+    }
     try {
       const res = await fetch('/api/checkout', {
         method: 'POST',
@@ -26,7 +32,7 @@ export function PayButton({ bookingRef, label, newTab = true }: { bookingRef: st
       if (tab) {
         tab.opener = null;
         tab.location.href = data.url;
-      } else {
+      } else if (!newTab) {
         window.location.assign(data.url);
       }
     } catch (e) {

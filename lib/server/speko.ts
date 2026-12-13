@@ -35,6 +35,8 @@ export async function createBrowserSession(opts: {
       maxDurationSeconds: 900,
     }),
     cache: 'no-store',
+    // Covers reading the body too; a timeout rejects into the caller's error handling.
+    signal: AbortSignal.timeout(15_000),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {

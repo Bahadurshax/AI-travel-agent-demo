@@ -1,4 +1,4 @@
-import { readToolCall } from '@/lib/server/tool-request.ts';
+import { readToolCall, withServerCredit } from '@/lib/server/tool-request.ts';
 import { issuedBookingRef } from '@/lib/server/sessions.ts';
 import { toolStarted } from '@/lib/server/tool-activity.ts';
 import { findTrip } from '@/lib/wanderlark/catalog.ts';
@@ -12,7 +12,7 @@ export async function POST(request: Request) {
   const call = await readToolCall(request);
   if (call instanceof Response) return call;
   const finish = toolStarted(issuedBookingRef(call.sessionId), 'get_quote');
-  const result = handleQuote(call.args);
+  const result = handleQuote(withServerCredit(call));
   const trip = findTrip(String(call.args.trip_code ?? ''));
   finish(result.ok ? 'done' : 'failed', result.ok ? `${trip?.name ?? 'Trip'}: ${usd(result.totalUsd)} total` : result.error);
   return Response.json(result);

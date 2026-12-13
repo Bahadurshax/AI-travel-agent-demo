@@ -19,12 +19,24 @@ export function holdIsOpen(b: Booking, now: Date = new Date()): boolean {
   return b.status === 'held' && Date.parse(b.holdExpiresAt) > now.getTime();
 }
 
-/** Creates a hosted Checkout page for the booking deposit. */
+/** Stripe Checkout sessions last at least 30 minutes; a little margin on top. */
+export const MIN_CHECKOUT_SECONDS = 31 * 60;
+
+/**
+ * True if a Checkout page opened now would close before the hold ends. Checkout is only offered
+ * then, so a payment can never land after the seats were released to someone else.
+ */
+export function holdCoversCheckout(b: Booking, now: Date = new Date()): boolean {
+  return holdIsOpen(b, now) && Date.parse(b.holdExpiresAt) - now.getTime() >= MIN_CHECKOUT_SECONDS * 1000;
+}
+
+/** Creates a hosted Checkout page for the booking deposit. Check holdCoversCheckout first. */
 export async function createDepositCheckout(b: Booking, origin: string, now: Date = new Date()) {
   // Stripe allows 30 minutes to 24 hours; never past the hold.
   const nowS = Math.floor(now.getTime() / 1000);
   const holdEndS = Math.floor(Date.parse(b.holdExpiresAt) / 1000);
-  const expiresAt = Math.max(nowS + 31 * 60, Math.min(nowS + 23 * 3600, holdEndS));
+  const expiresAt = Math.min(nowS + 23 * 3600, holdEndS);
+  if (expiresAt < nowS + MIN_CHECKOUT_SECONDS) throw new Error('The hold ends too soon for a payment page.');
 
   return stripe().checkout.sessions.create({
     mode: 'payment',
@@ -48,6 +60,27 @@ export async function createDepositCheckout(b: Booking, origin: string, now: Dat
     success_url: `${origin}/booking/${b.ref}?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin}/booking/${b.ref}`,
   });
+}
+
+/**
+ * Closes the booking's earlier Checkout page, if any, so only one can take the deposit.
+ * Returns the old session if it turns out to have paid already, else null.
+ */
+export async function closeEarlierCheckout(b: Booking): Promise<Stripe.Checkout.Session | null> {
+  if (!b.stripeSessionId) return null;
+  const old = await stripe().checkout.sessions.retrieve(b.stripeSessionId);
+  if (sessionPaysBooking(old, b)) return old;
+  if (old.status === 'open') {
+    try {
+      await stripe().checkout.sessions.expire(old.id);
+    } catch (err) {
+      // It may have completed in the meantime: look again before giving up.
+      const now = await stripe().checkout.sessions.retrieve(old.id);
+      if (sessionPaysBooking(now, b)) return now;
+      if (now.status === 'open') throw err;
+    }
+  }
+  return null;
 }
 
 /** True if this Checkout Session paid the deposit for this booking. */

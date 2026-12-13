@@ -1,5 +1,5 @@
 import { after } from 'next/server';
-import { readToolCall } from '@/lib/server/tool-request.ts';
+import { readToolCall, withServerCredit } from '@/lib/server/tool-request.ts';
 import { saveBooking, syncNewBookingToSheet } from '@/lib/server/bookings.ts';
 import { issuedBookingRef } from '@/lib/server/sessions.ts';
 import { toolStarted } from '@/lib/server/tool-activity.ts';
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   // Use the reference this server issued for the session; the model's copy is only a fallback
   // for sessions this server did not start (for example after a restart).
   const issued = issuedBookingRef(call.sessionId);
-  const args = issued ? { ...call.args, booking_ref: issued } : call.args;
+  const args = { ...withServerCredit(call), ...(issued ? { booking_ref: issued } : {}) };
   const finish = toolStarted(issued, 'create_booking');
   const result = handleBooking(args, call.sessionId);
   if (!result.ok) {
