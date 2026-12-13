@@ -8,7 +8,7 @@ type TurnEvent =
   | { t: 'done'; text: string; done: boolean; speaker: string }
   | { t: 'error'; error: string };
 
-type Sentence = { text: string; chunks: AudioBuffer[]; ended: boolean; encoded: Uint8Array[]; format: string; shown: boolean };
+type Sentence = { text: string; chunks: AudioBuffer[]; ended: boolean; decoding: boolean; encoded: Uint8Array[]; format: string; shown: boolean };
 
 /** Audio to have queued before starting, so streaming speech never runs dry. */
 const LEAD_SECONDS = 0.5;
@@ -32,6 +32,10 @@ export class StreamingTurn {
   private finished = false;
   private onProgress: (() => void) | null = null;
   private wake: (() => void) | null = null;
+  private sawDone = false;
+  private cancelled = false;
+  private timers: ReturnType<typeof setTimeout>[] = [];
+  private settle: ((played: boolean) => void) | null = null;
 
   /** The whole reply once it is known. */
   text = '';
@@ -79,17 +83,20 @@ export class StreamingTurn {
           if (line.trim()) this.handle(JSON.parse(line) as TurnEvent);
         }
       }
+      // A stream that stops before its done event was cut off: don't hand off half a reply.
+      if (!this.sawDone && !this.error) this.error = 'The AI customer’s reply was cut off.';
     } catch (e) {
       if (!this.abort.signal.aborted) this.error = e instanceof Error ? e.message : String(e);
     } finally {
       this.finished = true;
-      for (const s of this.sentences) s.ended = true;
+      // Sentences still decoding finish (and wake playback) when their decode settles.
+      for (const s of this.sentences) if (!s.decoding) s.ended = true;
       this.notify();
     }
   }
 
   private sentence(i: number): Sentence {
-    return (this.sentences[i] ??= { text: '', chunks: [], ended: false, encoded: [], format: '', shown: false });
+    return (this.sentences[i] ??= { text: '', chunks: [], ended: false, decoding: false, encoded: [], format: '', shown: false });
   }
 
   private handle(e: TurnEvent) {
@@ -107,11 +114,17 @@ export class StreamingTurn {
         let o = 0;
         for (const b of s.encoded) { all.set(b, o); o += b.length; }
         s.encoded = [];
-        void this.ctx.decodeAudioData(all.buffer).then((buf) => { s.chunks.push(buf); s.ended = true; this.notify(); }, () => { s.ended = true; this.notify(); });
+        s.decoding = true;
+        // If decoding fails the sentence ends without audio and its text is still shown.
+        void this.ctx.decodeAudioData(all.buffer).then(
+          (buf) => { s.chunks.push(buf); },
+          () => {},
+        ).finally(() => { s.decoding = false; s.ended = true; this.notify(); });
         return;
       }
       s.ended = true;
     } else if (e.t === 'done') {
+      this.sawDone = true;
       this.text = e.text;
       this.done = e.done;
     } else if (e.t === 'error') this.error = e.error;
@@ -134,16 +147,20 @@ export class StreamingTurn {
 
   /**
    * Plays the reply. Calls `handOff` with the full text about `handOffEarly` seconds before the
-   * audio ends, so Juno can start thinking while the customer finishes, then resolves at the end.
+   * audio ends, so Juno can start thinking while the customer finishes. Resolves true at the end,
+   * or false if the turn was cancelled.
    */
-  async play(handOff: (text: string) => void, handOffEarly = 0.8): Promise<void> {
+  async play(handOff: (text: string) => void, handOffEarly = 0.8): Promise<boolean> {
+    if (this.cancelled) return false;
     if (this.ctx.state === 'suspended') await this.ctx.resume();
+    if (this.cancelled) return false;
     this.playing = true;
     this.playhead = this.ctx.currentTime + 0.05;
     let handed = false;
     let spokenText = '';
 
-    await new Promise<void>((resolve) => {
+    return new Promise<boolean>((resolve) => {
+      this.settle = resolve;
       const pump = () => {
         for (;;) {
           const s = this.sentences[this.cur];
@@ -175,10 +192,17 @@ export class StreamingTurn {
         this.onProgress = null;
         const left = Math.max(0, this.playhead - this.ctx.currentTime);
         const text = this.text || spokenText;
-        setTimeout(() => {
-          if (!handed && text) { handed = true; handOff(text); }
-        }, Math.max(0, left - handOffEarly) * 1000);
-        setTimeout(resolve, left * 1000);
+        this.timers.push(
+          setTimeout(() => {
+            if (this.cancelled || this.error || handed || !text) return;
+            handed = true;
+            handOff(text);
+          }, Math.max(0, left - handOffEarly) * 1000),
+          setTimeout(() => {
+            this.settle = null;
+            resolve(!this.cancelled);
+          }, left * 1000),
+        );
       };
       this.onProgress = pump;
       pump();
@@ -189,10 +213,15 @@ export class StreamingTurn {
     return this.playing;
   }
 
-  /** Stops fetching and any sound. */
+  /** Stops fetching and any sound. A `play()` in progress resolves false. */
   cancel() {
+    this.cancelled = true;
     this.abort.abort();
     this.onProgress = null;
+    for (const t of this.timers) clearTimeout(t);
+    this.timers = [];
+    this.settle?.(false);
+    this.settle = null;
     for (const s of this.sources) {
       try { s.stop(); } catch { /* already stopped */ }
     }
@@ -214,6 +243,8 @@ export class RemoteVoiceMeter {
   private timer: ReturnType<typeof setInterval> | undefined;
   /** When Juno's audio was last above the silence threshold (ms since epoch), or 0. */
   lastLoudAt = 0;
+  /** When her latest stretch of sound started, after at least 300 ms of quiet (ms since epoch), or 0. */
+  lastOnsetAt = 0;
 
   constructor(private readonly ctx: AudioContext, private readonly threshold = 0.01) {}
 
@@ -247,7 +278,9 @@ export class RemoteVoiceMeter {
       let sum = 0;
       for (const v of this.buf) sum += v * v;
       if (Math.sqrt(sum / this.buf.length) > this.threshold) {
-        this.lastLoudAt = Date.now();
+        const now = Date.now();
+        if (now - this.lastLoudAt > 300) this.lastOnsetAt = now;
+        this.lastLoudAt = now;
         return;
       }
     }

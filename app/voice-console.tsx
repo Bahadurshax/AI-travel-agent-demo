@@ -19,22 +19,6 @@ type Booking = {
 type Phase = 'idle' | 'connecting' | 'live' | 'ended' | 'error';
 
 const usd = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US')}`;
-/**
- * Runs `fn` while the page's microphone requests get a silent stream instead. Showcase mode
- * needs no microphone: the AI customer's words reach Juno as text, so the call should not
- * ask for one or pick up the room.
- */
-async function withSilentMic<T>(ctx: AudioContext, fn: () => Promise<T>): Promise<T> {
-  const md = navigator.mediaDevices;
-  const original = md.getUserMedia.bind(md);
-  md.getUserMedia = async (c) => (c && c.audio && !c.video ? ctx.createMediaStreamDestination().stream : original(c));
-  try {
-    return await fn();
-  } finally {
-    md.getUserMedia = original;
-  }
-}
-
 function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error(message)), ms);
@@ -48,6 +32,11 @@ const MAX_AI_TURNS = 40;
 const JUNO_QUIET_MS = 800;
 // If her audio cannot be measured, estimate when her line ends from its length instead.
 const JUNO_WORDS_PER_SECOND = 2.2;
+// A line whose audio was never heard is released this long after its estimated end.
+const JUNO_UNHEARD_GRACE_MS = 4000;
+// The showcase endpoint accepts at most 80 lines; older lines are left out of the request
+// (the page still shows them all).
+const SHOWCASE_HISTORY_LINES = 80;
 
 const longDate = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -78,13 +67,25 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
   // When each of Juno's lines first showed up, to estimate when she finishes saying it.
   const agentLineSeen = useRef(new Map<string, number>());
   const voiceMeter = useRef<RemoteVoiceMeter | null>(null);
+  // Each press of Start is one attempt; callbacks from an older attempt are ignored.
+  const attempt = useRef(0);
+  // How the current (or last) call's lines are labeled, fixed when it starts.
+  const [callLabels, setCallLabels] = useState<{ ai: boolean; speaker: string }>({ ai: false, speaker: 'Customer' });
   useEffect(() => {
     transcriptRef.current = transcript;
   }, [transcript]);
   const speakerName = customers.find((c) => c.id === customerId)?.speakerName ?? 'Customer';
 
   // End the call if the page goes away.
-  useEffect(() => () => void conv.current?.endSession(), []);
+  useEffect(
+    () => () => {
+      attempt.current++;
+      nextTurn.current?.turn.cancel();
+      voiceMeter.current?.stop();
+      void conv.current?.endSession();
+    },
+    [],
+  );
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
@@ -108,6 +109,9 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
   }, [bookingRef, booking, phase]);
 
   const start = useCallback(async () => {
+    const id = ++attempt.current;
+    const current = () => attempt.current === id;
+    setCallLabels({ ai: talkMode === 'ai', speaker: speakerName });
     setError(null);
     setTranscript([]);
     setBooking(null);
@@ -124,7 +128,8 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
     if (talkMode === 'ai') audioCtx.current ??= new AudioContext();
     voiceMeter.current?.stop();
     voiceMeter.current = talkMode === 'ai' && audioCtx.current ? new RemoteVoiceMeter(audioCtx.current) : null;
-    voiceMeter.current?.start();
+    const meter = voiceMeter.current;
+    meter?.start();
     try {
       const res = await fetch('/api/session', {
         method: 'POST',
@@ -133,54 +138,67 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? 'Could not start the conversation.');
+      if (!current()) return;
       setBookingRef(data.bookingRef);
 
       const { VoiceConversation, reconcileTranscript } = await import('@spekoai/client');
-      const connect = () =>
-        VoiceConversation.create({
-          transportToken: data.transportToken,
-          transportUrl: data.transportUrl,
-          onConnect: () => setPhase('live'),
-          onDisconnect: (d) => {
-            conv.current = null;
-            voiceMeter.current?.stop();
-            setPhase(d.reason === 'error' ? 'error' : 'ended');
-            if (d.reason === 'error') setError(d.message ?? 'The call dropped.');
-          },
-          onModeChange: setMode,
-          // In showcase mode the AI customer's lines are added by this page; skip mic transcripts and echoes.
-          onMessage: (m) => {
-            if (talkMode === 'ai' && m.source === 'user') return;
+      const pending = VoiceConversation.create({
+        transportToken: data.transportToken,
+        transportUrl: data.transportUrl,
+        // Showcase mode needs no microphone: the AI customer's words reach Juno as text.
+        micEnabled: talkMode !== 'ai',
+        onConnect: () => {
+          if (current()) setPhase('live');
+        },
+        onDisconnect: (d) => {
+          if (!current()) return;
+          conv.current = null;
+          meter?.stop();
+          setPhase(d.reason === 'error' ? 'error' : 'ended');
+          if (d.reason === 'error') setError(d.message ?? 'The call dropped.');
+        },
+        onModeChange: (m) => {
+          if (current()) setMode(m);
+        },
+        // In showcase mode the AI customer's lines are added by this page.
+        onMessage: (m) => {
+          if (!current() || (talkMode === 'ai' && m.source === 'user')) return;
           if (m.source === 'agent' && m.segmentId && !agentLineSeen.current.has(m.segmentId)) {
             agentLineSeen.current.set(m.segmentId, Date.now());
           }
-            setTranscript((prev) => reconcileTranscript(prev, m));
-          },
-          onError: (e) => console.warn('Speko:', e.message),
-        });
-      const pending = talkMode === 'ai' && audioCtx.current ? withSilentMic(audioCtx.current, connect) : connect();
+          setTranscript((prev) => reconcileTranscript(prev, m));
+        },
+        onError: (e) => console.warn('Speko:', e.message),
+      });
+      // Microphone mode waits as long as the browser's permission prompt takes. Showcase mode
+      // asks for nothing, so a call that has not connected in 25 seconds is given up.
+      let c: VoiceConversation;
       try {
-        conv.current = await withTimeout(pending, 25_000, 'Could not connect the call. Check that the browser allows the microphone, then try again.');
+        c = talkMode === 'ai' ? await withTimeout(pending, 25_000, 'Could not connect the call. Try again.') : await pending;
       } catch (e) {
         // If it connects after we gave up, hang up so no call is left running.
-        pending.then((c) => c.endSession()).catch(() => {});
+        pending.then((late) => late.endSession()).catch(() => {});
         throw e;
       }
-      if (talkMode === 'ai') {
-        // The AI customer talks; keep the room's sound out of the call.
-        await conv.current.setMicMuted(true);
-        setMuted(true);
+      if (!current()) {
+        // A newer attempt (or leaving the page) replaced this one.
+        void c.endSession();
+        return;
       }
+      conv.current = c;
       setPhase('live');
     } catch (e) {
+      if (!current()) return;
+      meter?.stop();
       conv.current = null;
       setPhase('error');
       const msg = e instanceof Error ? e.message : String(e);
       setError(/microphone|permission|NotAllowed/i.test(msg) ? 'Juno needs your microphone. Allow it in the browser and try again.' : msg);
     }
-  }, [customerId, talkMode]);
+  }, [customerId, talkMode, speakerName]);
 
   const end = useCallback(async () => {
+    attempt.current++;
     aiDone.current = true;
     nextTurn.current?.turn.cancel();
     nextTurn.current = null;
@@ -215,7 +233,8 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
     if (aiTurns.current >= MAX_AI_TURNS) return;
     const lines = transcript
       .filter((m) => m.isFinal && m.text.trim())
-      .map((m) => ({ source: m.source === 'agent' ? 'agent' : 'customer', text: m.text }));
+      .map((m) => ({ source: m.source === 'agent' ? 'agent' : 'customer', text: m.text }))
+      .slice(-SHOWCASE_HISTORY_LINES);
     const segmentId = `ai-${aiTurns.current + 1}`;
     const turn = new StreamingTurn(audioCtx.current, { customerId, lines }, (spoken) =>
       setTranscript((prev) => {
@@ -243,8 +262,14 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
       const now = Date.now();
       const meter = voiceMeter.current;
       if (!meter?.hasSource) return now >= estimatedEnd + JUNO_QUIET_MS;
-      const quiet = now - meter.lastLoudAt >= JUNO_QUIET_MS;
-      return quiet && (meter.lastLoudAt >= seen || now >= estimatedEnd + JUNO_QUIET_MS);
+      if (now - meter.lastLoudAt < JUNO_QUIET_MS) return false;
+      // Her voice started up around when this line appeared, then stopped: she is done.
+      if (meter.lastOnsetAt >= seen - 1000) return true;
+      // Audio heard after the line appeared, but its start was earlier (maybe the end of her
+      // previous line): only trust it once this line has had time to be said.
+      if (meter.lastLoudAt >= seen) return now >= estimatedEnd + JUNO_QUIET_MS;
+      // This line was never heard (for example her speech failed): wait well past its estimate.
+      return now >= estimatedEnd + JUNO_UNHEARD_GRACE_MS;
     };
     const junoTalking = () => {
       const meter = voiceMeter.current;
@@ -255,6 +280,8 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
     const timer = setInterval(async () => {
       const c = conv.current;
       if (stopped || !c || aiBusy.current || !junoDone()) return;
+      const call = attempt.current;
+      const sameCall = () => attempt.current === call && conv.current === c;
       clearInterval(timer);
       if (aiDone.current || aiTurns.current >= MAX_AI_TURNS) {
         // The customer said goodbye (or the call ran long) and Juno has answered: hang up.
@@ -267,7 +294,7 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
       setAiState('thinking');
       try {
         const ok = await pending.turn.ready();
-        if (conv.current !== c || nextTurn.current !== pending) return;
+        if (!sameCall() || nextTurn.current !== pending) return;
         if (pending.turn.error) throw new Error(pending.turn.error);
         if (!ok) {
           aiDone.current = true;
@@ -277,22 +304,30 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
         // If Juno started talking again while the reply was getting ready, let her finish.
         while (junoTalking()) {
           await new Promise((r) => setTimeout(r, 100));
-          if (conv.current !== c || nextTurn.current !== pending) return;
+          if (!sameCall() || nextTurn.current !== pending) return;
         }
+        // Juno said something new while the reply was prepared: it answers an older line.
+        if (pending.key !== transcriptRef.current.length) return;
         aiTurns.current += 1;
         setAiState('speaking');
-        await pending.turn.play((text) => {
-          if (conv.current === c) void c.sendChatMessage(text);
+        let sent: Promise<void> | undefined;
+        const played = await pending.turn.play((text) => {
+          if (sameCall()) sent = c.sendChatMessage(text);
         });
-        aiDone.current = pending.turn.done;
+        if (!played || !sameCall()) return;
         if (pending.turn.error) throw new Error(pending.turn.error);
+        if (sent) await sent;
+        aiDone.current = pending.turn.done;
       } catch (e) {
+        if (!sameCall()) return;
         setError(`${e instanceof Error ? e.message : String(e)} The showcase stopped; end the call or start again.`);
         aiDone.current = true;
       } finally {
         if (nextTurn.current === pending) nextTurn.current = null;
-        aiBusy.current = false;
-        setAiState('idle');
+        if (attempt.current === call) {
+          aiBusy.current = false;
+          setAiState('idle');
+        }
       }
     }, 100);
     return () => {
@@ -374,7 +409,6 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
           {error && <p className="rounded-xl bg-red-50 px-4 py-2 text-sm text-red-800" role="alert">{error}</p>}
           <p className="text-center text-xs text-ink/50">
             Juno is an AI. Conversations are recorded for this demo.
-            {talkMode === 'ai' && ' The browser still asks for the microphone to join the call; it stays muted.'}
           </p>
         </div>
       </div>
@@ -393,7 +427,7 @@ export function VoiceConsole({ customers }: { customers: CustomerOption[] }) {
             <ol className="flex flex-col gap-3">
               {transcript.map((m, i) => (
                 <li key={m.segmentId ?? i} className={`max-w-[85%] rounded-2xl px-4 py-2 ${m.source === 'agent' ? 'self-start bg-sand/10' : 'self-end bg-terracotta/80'} ${m.isFinal ? '' : 'opacity-70'}`}>
-                  <span className="mb-0.5 block text-[0.7rem] uppercase tracking-wider text-sand/50">{m.source === 'agent' ? 'Juno' : talkMode === 'ai' ? speakerName : 'You'}</span>
+                  <span className="mb-0.5 block text-[0.7rem] uppercase tracking-wider text-sand/50">{m.source === 'agent' ? 'Juno' : callLabels.ai ? callLabels.speaker : 'You'}</span>
                   {m.text}
                 </li>
               ))}

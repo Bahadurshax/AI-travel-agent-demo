@@ -4,7 +4,7 @@
 // Everything streams so the customer starts talking about as soon as a human would: text
 // arrives word by word, each finished sentence goes straight to speech (sentences in parallel),
 // and audio is forwarded to the browser as it is generated.
-import { customerMessages, END_TOKEN, parseCustomerReply, personaFor, type ShowcaseLine } from '../wanderlark/showcase.ts';
+import { customerMessages, parseCustomerReply, personaFor, type ShowcaseLine } from '../wanderlark/showcase.ts';
 import { SpekoNotConfigured } from './speko.ts';
 
 const API = process.env.SPEKO_API_URL ?? 'https://api.speko.dev';
@@ -18,6 +18,7 @@ function key(): string {
 
 /** Reads the final text from a whole /v1/complete answer (server-sent events or plain JSON). */
 export function completionText(body: string): string {
+  body = body.replace(/\r\n?/g, '\n');
   if (!body.trimStart().startsWith('event:') && !body.trimStart().startsWith('data:')) {
     const j = JSON.parse(body);
     return typeof j.text === 'string' ? j.text : '';
@@ -33,7 +34,7 @@ export function completionText(body: string): string {
 
 type SseEvent = { event: string; data: Record<string, unknown> };
 
-/** Parses complete server-sent events from a block of text. */
+/** Parses complete server-sent events from a block of text with LF line ends. */
 function parseSse(block: string): SseEvent[] {
   const out: SseEvent[] = [];
   for (const raw of block.split(/\n\n+/)) {
@@ -67,16 +68,11 @@ async function* replyDeltas(customerId: string, lines: ShowcaseLine[], signal: A
     return;
   }
   const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = '';
+  const framer = new SseFramer();
   let sawDelta = false;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    const cut = buf.lastIndexOf('\n\n');
-    if (cut < 0) continue;
-    for (const ev of parseSse(buf.slice(0, cut))) {
+    for (const ev of done ? framer.flush() : framer.push(value)) {
       if (ev.event === 'delta' && typeof ev.data.text === 'string') {
         sawDelta = true;
         yield ev.data.text;
@@ -84,7 +80,38 @@ async function* replyDeltas(customerId: string, lines: ShowcaseLine[], signal: A
         yield ev.data.text;
       }
     }
-    buf = buf.slice(cut + 2);
+    if (done) break;
+  }
+}
+
+/**
+ * Splits a server-sent event stream into whole events as bytes arrive. Accepts LF and CRLF line
+ * ends, including a CR and LF that arrive in separate reads.
+ */
+export class SseFramer {
+  private readonly decoder = new TextDecoder();
+  private buf = '';
+  private pendingCr = false;
+
+  push(bytes: Uint8Array): SseEvent[] {
+    let text = this.decoder.decode(bytes, { stream: true });
+    if (this.pendingCr) text = '\r' + text;
+    this.pendingCr = text.endsWith('\r');
+    if (this.pendingCr) text = text.slice(0, -1);
+    this.buf += text.replace(/\r\n?/g, '\n');
+    const cut = this.buf.lastIndexOf('\n\n');
+    if (cut < 0) return [];
+    const events = parseSse(this.buf.slice(0, cut));
+    this.buf = this.buf.slice(cut + 2);
+    return events;
+  }
+
+  /** Any last event that was not followed by a blank line. */
+  flush(): SseEvent[] {
+    const rest = this.buf + this.decoder.decode();
+    this.buf = '';
+    this.pendingCr = false;
+    return parseSse(rest.replace(/\r\n?/g, '\n'));
   }
 }
 
@@ -97,11 +124,11 @@ export class SentenceSplitter {
   push(delta: string): string[] {
     this.buf += delta;
     const out: string[] = [];
-    const re = /[^.!?]*[.!?]+["')\]]*\s+/g;
-    let m: RegExpExecArray | null;
+    // An end mark only counts when whitespace follows, so "$5,000.50" stays whole.
+    const re = /[.!?]+["')\]]*\s+/g;
     let used = 0;
-    while ((m = re.exec(this.buf))) {
-      out.push(m[0]);
+    while (re.exec(this.buf)) {
+      out.push(this.buf.slice(used, re.lastIndex));
       used = re.lastIndex;
     }
     this.buf = this.buf.slice(used);
@@ -163,12 +190,19 @@ export function customerTurnStream(customerId: string, lines: ShowcaseLine[], si
       const speaking: Promise<void>[] = [];
       let spoken = '';
       let ended = false;
+      let lastKept = false;
       let i = 0;
 
       const say = (raw: string) => {
-        if (raw.includes(END_TOKEN)) ended = true;
-        const { text } = parseCustomerReply(raw);
-        if (!text || i >= MAX_SENTENCES) return;
+        const { text, done } = parseCustomerReply(raw);
+        if (!text) {
+          // A lone end marker counts only if the goodbye before it was said.
+          if (done && lastKept) ended = true;
+          return;
+        }
+        lastKept = i < MAX_SENTENCES;
+        if (!lastKept) return;
+        if (done) ended = true;
         const n = i++;
         spoken += (spoken ? ' ' : '') + text;
         send({ t: 'text', i: n, text });
