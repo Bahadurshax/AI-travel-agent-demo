@@ -1,53 +1,67 @@
+import { Plane } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { catalog } from '@/lib/wanderlark/catalog.ts';
 import { customers } from '@/lib/wanderlark/customers.ts';
 import { personaFor } from '@/lib/wanderlark/showcase.ts';
 import { VoiceConsole } from './voice-console';
 
-const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
-const shortDate = (iso: string) =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-
 export default function Home() {
-  const options = customers.map(({ id, displayName, story }) => ({ id, displayName, story, speakerName: personaFor(id).speakerName }));
+  const options = customers.map(({ id, displayName, story, returningCustomer }) => ({
+    id,
+    displayName,
+    // An AI plays every caller, so the guest file's "be yourself" note does not fit here.
+    story: id === 'guest' ? 'A new caller with no record.' : story,
+    returning: returningCustomer,
+    speakerName: personaFor(id).speakerName,
+  }));
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-col gap-14 px-5 py-10 sm:px-8 sm:py-14">
-      <header className="flex flex-col gap-4">
-        <p className="text-sm font-medium uppercase tracking-[0.18em] text-terracotta">{catalog.agency.name} · {catalog.agency.city}</p>
-        <h1 className="max-w-3xl font-display text-4xl leading-[1.05] text-ink sm:text-6xl">
-          {catalog.agency.tagline} <span className="italic text-terracotta">Talk to Juno</span>, our AI trip concierge.
-        </h1>
-        <p className="max-w-2xl text-lg text-ink/70">
-          Juno suggests a trip, quotes the exact price and holds the booking while you talk. Pick who you are, press the button, and speak.
-        </p>
+    <>
+      <a
+        href="#console"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:text-primary-foreground"
+      >
+        Skip to the call
+      </a>
+
+      <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur-md">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+          <a href="#top" className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+            <span aria-hidden className="grid size-7 place-items-center rounded-md bg-primary text-primary-foreground">
+              <Plane className="size-4" />
+            </span>
+            <span className="font-semibold tracking-tight">{catalog.agency.name}</span>
+          </a>
+          <nav aria-label="Page" className="flex items-center gap-1">
+            <Button asChild size="sm">
+              <a href="#console">Talk to Juno</a>
+            </Button>
+          </nav>
+        </div>
       </header>
 
-      <VoiceConsole customers={options} />
+      <main id="top" className="flex-1">
+        <section aria-labelledby="hero" className="mx-auto w-full max-w-6xl px-4 pt-12 sm:px-6 sm:pt-16">
+          <h1 id="hero" className="text-3xl font-semibold tracking-tight sm:text-4xl">
+            Talk to Juno
+          </h1>
+          <p className="mt-2 max-w-2xl text-muted-foreground">
+            Juno is {catalog.agency.name}&rsquo;s AI travel agent. Pick a caller and listen while an AI customer talks with her: she suggests a trip, quotes the price and holds the booking.
+          </p>
+        </section>
 
-      <section aria-labelledby="trips" className="flex flex-col gap-5">
-        <h2 id="trips" className="font-display text-3xl text-ink">The trips Juno can book</h2>
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {catalog.trips.map((t) => {
-            const next = t.departures.find((d) => d.seatsLeft > 0);
-            return (
-              <li key={t.code} className="flex flex-col gap-2 rounded-2xl bg-white/70 p-5 ring-1 ring-ink/10">
-                <p className="text-xs uppercase tracking-[0.14em] text-ink/50">{t.country} · {t.nights} nights</p>
-                <h3 className="font-display text-xl leading-snug text-ink">{t.name}</h3>
-                <p className="text-sm text-ink/70">{t.summary}</p>
-                <p className="mt-auto pt-2 text-sm">
-                  <span className="font-semibold text-ink">{usd(t.priceUsd)}</span> <span className="text-ink/60">per adult</span>
-                  <br />
-                  <span className="text-ink/60">{next ? `Next: ${shortDate(next.date)}, ${next.seatsLeft} seats` : 'Sold out'}</span>
-                </p>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-16 px-4 pt-8 pb-14 sm:px-6">
+          <VoiceConsole customers={options} />
 
-      <footer className="border-t border-ink/10 pt-6 text-sm text-ink/50">
-        Demo only. {catalog.agency.name}, its trips and customers are fictional, and payments run in Stripe test mode. Voice by Speko.
+        </div>
+      </main>
+
+      <footer className="border-t">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-1 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:justify-between sm:px-6">
+          <p>{catalog.agency.name} and its trips and customers are fictional. Payments use Stripe test mode.</p>
+          <p>Voice by Speko</p>
+        </div>
       </footer>
-    </main>
+    </>
   );
 }

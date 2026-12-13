@@ -1,10 +1,19 @@
 import { readToolCall } from '@/lib/server/tool-request.ts';
+import { issuedBookingRef } from '@/lib/server/sessions.ts';
+import { toolStarted } from '@/lib/server/tool-activity.ts';
+import { findTrip } from '@/lib/wanderlark/catalog.ts';
 import { handleQuote } from '@/lib/wanderlark/tools.ts';
+
+const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
 
 // Speko webhook tool `get_quote`. A refused quote is a normal answer (200 with ok: false),
 // so the model reads the reason to the customer instead of seeing an error.
 export async function POST(request: Request) {
   const call = await readToolCall(request);
   if (call instanceof Response) return call;
-  return Response.json(handleQuote(call.args));
+  const finish = toolStarted(issuedBookingRef(call.sessionId), 'get_quote');
+  const result = handleQuote(call.args);
+  const trip = findTrip(String(call.args.trip_code ?? ''));
+  finish(result.ok ? 'done' : 'failed', result.ok ? `${trip?.name ?? 'Trip'}: ${usd(result.totalUsd)} total` : result.error);
+  return Response.json(result);
 }

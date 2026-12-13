@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { CreditCard, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 /** Opens Stripe Checkout (test mode) for a held booking's deposit. */
 export function PayButton({ bookingRef, label, newTab = true }: { bookingRef: string; label: string; newTab?: boolean }) {
@@ -37,16 +39,18 @@ export function PayButton({ bookingRef, label, newTab = true }: { bookingRef: st
 
   return (
     <div className="flex flex-col gap-2">
-      <button
-        type="button"
-        onClick={pay}
-        disabled={busy}
-        className="w-full rounded-full bg-terracotta px-5 py-3 font-semibold text-sand transition hover:bg-terracotta/90 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-terracotta disabled:opacity-60"
-      >
+      <Button type="button" size="lg" onClick={pay} disabled={busy} className="h-10 w-full">
+        {busy ? <Loader2 className="motion-safe:animate-spin" aria-hidden /> : <CreditCard aria-hidden />}
         {busy ? 'Opening secure payment…' : label}
-      </button>
-      {error && <p className="text-sm text-red-800" role="alert">{error}</p>}
-      <p className="text-xs text-ink/50">Stripe test mode: use card 4242 4242 4242 4242, any future date, any CVC.</p>
+      </Button>
+      {error && (
+        <p className="text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Test card <span className="font-mono">4242 4242 4242 4242</span>, any future date and CVC.
+      </p>
     </div>
   );
 }
